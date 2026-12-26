@@ -183,7 +183,12 @@ export const BIOMES = [
   { id: 'zerog',    name: 'Zero-G Sky Arena',     sky: ['#02050E', '#0B132B', '#171544', '#26216B'], floor: ['#0B132B', '#020617'], accent: '#38BDF8', banner: 'linear-gradient(135deg,#171544,#0369A1)' },
   { id: 'snowy',    name: 'Snowy Mountain Lodge', sky: ['#091024', '#162547', '#2B426B', '#4A638A'], floor: ['#1E293B', '#0F172A'], accent: '#93C5FD', banner: 'linear-gradient(135deg,#1E3A5F,#4A638A)' },
   { id: 'volcanic', name: 'Volcanic Foundry',     sky: ['#100505', '#240A08', '#4A120A', '#8A240E'], floor: ['#1F0C09', '#0D0403'], accent: '#FB923C', banner: 'linear-gradient(135deg,#4A120A,#B91C1C)' },
-  { id: 'tokyo',    name: 'Rainy Tokyo Alley',    sky: ['#060D1A', '#0D1B2E', '#142B42', '#1C3B57'], floor: ['#0B1522', '#050A12'], accent: '#F472B6', banner: 'linear-gradient(135deg,#0D1B2E,#BE185D)' }
+  { id: 'tokyo',    name: 'Rainy Tokyo Alley',    sky: ['#060D1A', '#0D1B2E', '#142B42', '#1C3B57'], floor: ['#0B1522', '#050A12'], accent: '#F472B6', banner: 'linear-gradient(135deg,#0D1B2E,#BE185D)' },
+  { id: 'redrock',  name: 'Red Rock Mirage',      sky: ['#120E29', '#4A1D4B', '#B84546', '#E88A4F'], floor: ['#42211C', '#1F0F0D'], accent: '#F59E0B', banner: 'linear-gradient(135deg,#7C2D12,#EA580C)' },
+  { id: 'sakura',   name: 'Sakura Courtyard',     sky: ['#15122B', '#2F214A', '#6D3E63', '#C97B84'], floor: ['#232230', '#12121B'], accent: '#F472B6', banner: 'linear-gradient(135deg,#4C1D42,#DB2777)' },
+  { id: 'emerald',  name: 'Emerald Penthouse',    sky: ['#041412', '#072924', '#0D433B', '#186352'], floor: ['#111A18', '#070C0B'], accent: '#EAB308', banner: 'linear-gradient(135deg,#064E3B,#CA8A04)' },
+  { id: 'abyssal',  name: 'Abyssal Glass Dome',   sky: ['#031124', '#062642', '#0A4466', '#106A8A'], floor: ['#0D1D2C', '#060F18'], accent: '#22D3EE', banner: 'linear-gradient(135deg,#0C4A6E,#0891B2)' },
+  { id: 'bobomb',   name: 'Bob-omb Battlefield',  sky: ['#12367A', '#1E5BB8', '#3F8EE0', '#87C8F5'], floor: ['#1F5127', '#13331A'], accent: '#4ADE80', banner: 'linear-gradient(135deg,#1D4ED8,#16A34A)' }
 ];
 
 export const TOY_META = {

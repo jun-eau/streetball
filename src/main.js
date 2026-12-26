@@ -1175,7 +1175,7 @@ function loop(ts) {
     const vel = getLaunchVelocity(input.pullX, input.pullY, state.readyBall.base, state.readyBall.ench);
     aimPreview = computeAimPreview(state.readyBall, vel.vx, vel.vy, state.readyBall);
   }
-  drawCourt(frameDt);
+  drawCourt(frameDt, aimPreview);
   drawBallsAndEffects(frameDt, aimPreview);
 
   ctx.restore();

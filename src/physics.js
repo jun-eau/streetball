@@ -71,7 +71,7 @@ function updateHoopGeometry(h, dt) {
   h.net.syncTop(h.rimLeftX + 2, h.rimRightX - 2, ry);
 }
 
-export function spawnParticles(x, y, count, color, sMin, sMax, life = 0.55) {
+export function spawnParticles(x, y, count, color, sMin, sMax, life = 0.55, shape = 'circle') {
   const particlePool = state.pools.particlePool;
   let spawned = 0;
   for (let i = 0; i < PARTICLE_POOL_SIZE && spawned < count; i++) {
@@ -82,15 +82,31 @@ export function spawnParticles(x, y, count, color, sMin, sMax, life = 0.55) {
       p.active = true;
       p.x = x; p.y = y;
       p.vx = Math.cos(a) * s; p.vy = Math.sin(a) * s - 40;
-      p.r = 2 + Math.random() * 3.0;
+      p.r = shape === 'shard' ? (3.2 + Math.random() * 3.4) : (2 + Math.random() * 3.0);
       p.color = color; p.life = life; p.maxLife = life;
+      p.shape = shape;
+      p.angle = Math.random() * Math.PI * 2;
+      p.vAngle = (Math.random() - 0.5) * 14;
       spawned++;
     }
   }
 }
 
-function spawnCallout(text, x, y, color = '#FFFFFF', scale = 1, delay = 0) {
-  state.pools.callouts.push({ text, x: Math.max(82, Math.min(WORLD_W - 82, x)), y, color, scale, delay, life: 1.1, maxLife: 1.1 });
+function spawnCallout(text, x, y, color = '#FFFFFF', scale = 1, delay = 0, style = 'text') {
+  const clampMin = style === 'pill' ? 56 : 82;
+  const clampMax = style === 'pill' ? WORLD_W - 56 : WORLD_W - 82;
+  const clampedY = Math.max(CEILING_Y + 30, y);
+  state.pools.callouts.push({
+    text,
+    x: Math.max(clampMin, Math.min(clampMax, x)),
+    y: clampedY,
+    color,
+    scale,
+    delay,
+    style,
+    life: style === 'hero' ? 1.15 : (style === 'pill' ? 1.12 : 1.1),
+    maxLife: style === 'hero' ? 1.15 : (style === 'pill' ? 1.12 : 1.1)
+  });
 }
 
 function triggerShake(mag = 2.5, dur = 0.14) {
@@ -254,8 +270,9 @@ function integrateBallForces(b, dt, isPreview) {
     if (!isPreview) {
       b.bounces++;
       run.ceilingPulse = 1.0;
+      run.ceilingHitX = b.x;
       sound.playBumper(); sound.haptic(18);
-      spawnParticles(b.x, CEILING_Y + 4, 10, '#2DD4BF', 40, 150, 0.32);
+      spawnParticles(b.x, CEILING_Y + 4, 10, '#2DD4BF', 40, 150, 0.32, 'spark');
     }
   }
 
@@ -623,12 +640,28 @@ function handleBallScored(ball, hoop, callbacks) {
     if (callbacks.onSaveBest) callbacks.onSaveBest(run.bestScore);
   }
 
+  if (isSwish) hoop.swishFlash = 0.28;
+
   sound.playSwish();
   sound.haptic([15, 25, 25]);
-  tags.forEach((t, i) => {
-    setTimeout(() => sound.playChime(i + (isSwish ? 1 : 0)), i * 80);
-    spawnCallout(t.text, hoop.x - 14, hoop.y - 28 - i * 24, t.color, i === 0 ? 1.12 : 0.96, i * 0.075);
-  });
+  // 2-tier arcade combo callout stack: bold hero score + compact 2-column modifier pills
+  const modTags = tags.slice(0, 8);
+  const gridRows = Math.ceil(modTags.length / 2);
+  const baseX = Math.max(106, Math.min(WORLD_W - 106, hoop.x - 10));
+  const heroY = Math.max(CEILING_Y + 34, Math.min(FLOOR_Y - 160, hoop.y - 46 - gridRows * 14));
+  spawnCallout(`+${finalPts}`, baseX, heroY, isSwish ? '#FEF08A' : '#FFFFFF', finalPts >= 20 ? 1.38 : 1.18, 0, 'hero');
+  sound.playChime(isSwish ? 1 : 0);
+
+  for (let i = 0; i < modTags.length; i++) {
+    const t = modTags[i];
+    const row = Math.floor(i / 2);
+    const col = i % 2;
+    const isLastOdd = (i === modTags.length - 1) && (modTags.length % 2 === 1);
+    const px = isLastOdd ? baseX : baseX + (col === 0 ? -50 : 50);
+    const py = heroY + 24 + row * 22;
+    setTimeout(() => sound.playChime(Math.min(6, i + (isSwish ? 1 : 0))), (i + 1) * 65);
+    spawnCallout(t.text, px, py, t.color, 1, 0.05 + row * 0.05, 'pill');
+  }
 
   if (finalPts >= 20 || run.shotScoredCount >= 2) {
     run.hitStop = 0.04;
@@ -673,7 +706,15 @@ export function stepPhysics(dt, callbacks = {}) {
 
   run.clock += dt;
 
-  for (let i = 0; i < hoops.length; i++) updateHoopGeometry(hoops[i], dt);
+  for (let i = 0; i < hoops.length; i++) {
+    updateHoopGeometry(hoops[i], dt);
+    if (hoops[i].swishFlash > 0) hoops[i].swishFlash = Math.max(0, hoops[i].swishFlash - dt);
+  }
+  const particlePool = state.pools.particlePool;
+  for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
+    const p = particlePool[i];
+    if (p.active) p.angle += p.vAngle * dt;
+  }
   for (let i = 0; i < orbitBumpers.length; i++) orbitBumpers[i].angle += dt * 1.9;
   for (let i = 0; i < blockers.length; i++) {
     const bl = blockers[i];
@@ -844,8 +885,9 @@ export function stepPhysics(dt, callbacks = {}) {
           b.smashedCount = (b.smashedCount || 0) + 1;
           sound.playShatter();
           sound.haptic(isSmasher ? 40 : 18);
-          spawnParticles(gp.x, gp.y, 20, '#BAE6FD', 60, 220, 0.5);
-          spawnCallout('SHATTER!', gp.x, gp.y - 26, '#BAE6FD', 0.95);
+          spawnParticles(gp.x, gp.y, 16, '#BAE6FD', 60, 220, 0.5, 'shard');
+          spawnParticles(gp.x, gp.y, 6, '#E0F2FE', 80, 260, 0.45, 'shard');
+          spawnCallout('SHATTER!', gp.x, gp.y - 26, '#BAE6FD', 0.95, 0, 'pill');
           if (!isSmasher && wcLvl < 2 && !b.warpSmasher) {
             const d = Math.sqrt(dx * dx + dy * dy) || 0.001;
             const nx = dx / d, ny = dy / d;
@@ -876,12 +918,13 @@ export function stepPhysics(dt, callbacks = {}) {
             run.hitStop = 0.03;
             triggerShake(3.6, 0.16);
             sound.playShatter(); sound.haptic(40);
-            spawnParticles(bp.x, bp.y, 22, '#22D3EE', 70, 240, 0.55);
-            spawnCallout('SHATTERED!', bp.x, bp.y - 22, '#22D3EE', 1.0);
+            spawnParticles(bp.x, bp.y, 16, '#FDE047', 70, 240, 0.52, 'spark');
+            spawnParticles(bp.x, bp.y, 8, '#FB923C', 90, 270, 0.42, 'spark');
+            spawnCallout('SHATTERED!', bp.x, bp.y - 22, '#22D3EE', 1.0, 0, 'pill');
           } else {
             bp.pulse = 1;
             sound.playBumper(); sound.haptic(18);
-            spawnParticles(bp.x, bp.y, 8, '#22D3EE', 50, 150, 0.3);
+            spawnParticles(bp.x, bp.y, 8, '#22D3EE', 50, 150, 0.3, 'spark');
           }
         });
       }
@@ -913,8 +956,9 @@ export function stepPhysics(dt, callbacks = {}) {
             run.hitStop = 0.035;
             triggerShake(4.0, 0.18);
             sound.playThud(1100, true); sound.haptic(40);
-            spawnParticles(bl.x, bl.y, 20, '#FACC15', 80, 260, 0.5);
-            spawnCallout('SMASHED!', bl.x, bl.y - 24, '#FACC15', 1.05);
+            spawnParticles(bl.x, bl.y, 16, '#FDE047', 80, 260, 0.5, 'spark');
+            spawnParticles(bl.x, bl.y, 8, '#FB923C', 60, 220, 0.45, 'spark');
+            spawnCallout('SMASHED!', bl.x, bl.y - 24, '#FACC15', 1.05, 0, 'pill');
             continue;
           }
           const d = Math.sqrt(d2) || 0.001;
@@ -1047,6 +1091,7 @@ export function stepPhysics(dt, callbacks = {}) {
           if (b.x >= pad.x && b.x <= pad.x + pad.w) {
             hitPad = true;
             pad.pulse = 1;
+            pad.hitX = b.x;
             b.y = FLOOR_Y - b.r;
             b.floorBounces++;
             const aoLvl = getPlaystyleLevel('alley_oop');
@@ -1148,6 +1193,10 @@ export function getLaunchVelocity(px, py, baseType, ench = null) {
 }
 
 export function computeAimPreview(origin, vx, vy, ballSpec) {
+  const { rings, portals, boostRings, switches } = state.court;
+  const roundSpawnedRings = state.roundSpawnedRings;
+  const rmLvl = getPlaystyleLevel('ring_master');
+  const noRings = hasBossCounter('no_rings');
   const sim = {
     base: ballSpec.base,
     ench: ballSpec.ench,
@@ -1166,10 +1215,60 @@ export function computeAimPreview(origin, vx, vy, ballSpec) {
   const pastApexLimit = isLong ? 65 : 0;
   let apex = null, apexStep = -1, pastApexSteps = 0;
   const points = [];
+  const hits = { rings: new Set(), portals: new Set(), boostRings: new Set(), switches: new Set() };
+  const isShort = hasRiskDownside('short_aim');
 
   for (let step = 0; step < maxSteps; step++) {
-    const prevVy = sim.vy;
+    const prevX = sim.x, prevY = sim.y, prevVy = sim.vy;
+    const prevPortalCd = sim.portalCd;
+    const prevBoostCd = sim.boostCd;
+
+    // Detect pre-teleport portal & boost ring lock-ons right before step modifies sim.x/sim.y
+    if (prevPortalCd <= 0) {
+      for (let pi = 0; pi < portals.length; pi++) {
+        const pt = portals[pi];
+        if (Math.hypot(sim.x - pt.x, sim.y - pt.y) < pt.r + sim.r * 0.45) {
+          hits.portals.add(pt);
+        }
+      }
+    }
+    if (prevBoostCd <= 0) {
+      for (let bi = 0; bi < boostRings.length; bi++) {
+        const br = boostRings[bi];
+        if (Math.hypot(sim.x - br.x, sim.y - br.y) < br.r + sim.r * 0.5) {
+          hits.boostRings.add(br);
+        }
+      }
+    }
+
     integrateBallForces(sim, simDt, true);
+
+    // Check Ring lock-ons after step >= 22 (matches 0.18s ring delay)
+    if (!noRings && step >= 22) {
+      for (let ri = 0; ri < rings.length; ri++) {
+        const rg = rings[ri];
+        if (rmLvl < 3 && rg.hit) continue;
+        if (distToSegment(rg.x, rg.y, prevX, prevY, sim.x, sim.y) < sim.r + rg.r * 0.9) {
+          hits.rings.add(rg);
+        }
+      }
+      for (let ri = 0; ri < roundSpawnedRings.length; ri++) {
+        const rg = roundSpawnedRings[ri];
+        if (rmLvl < 3 && rg.hit) continue;
+        if (distToSegment(rg.x, rg.y, prevX, prevY, sim.x, sim.y) < sim.r + rg.r * 0.9) {
+          hits.rings.add(rg);
+        }
+      }
+    }
+
+    // Check untriggered Shield Switch lock-ons
+    for (let si = 0; si < switches.length; si++) {
+      const sw = switches[si];
+      if (!sw.triggered && distToSegment(sw.x, sw.y, prevX, prevY, sim.x, sim.y) < sw.r + sim.r) {
+        hits.switches.add(sw);
+      }
+    }
+
     if (!apex && prevVy <= 0 && sim.vy > 0) {
       apex = { x: sim.x, y: sim.y, vx: sim.vx, vy: sim.vy };
       apexStep = step;
@@ -1182,15 +1281,15 @@ export function computeAimPreview(origin, vx, vy, ballSpec) {
     if (sim.y > FLOOR_Y) break;
   }
 
-  if (hasRiskDownside('short_aim') && apexStep > 0) {
+  if (isShort && apexStep > 0) {
     const cutoff = Math.floor(apexStep * 0.65);
     const trimmed = [];
     for (let i = 0; i < points.length; i++) {
       if (points[i].step <= cutoff) trimmed.push(points[i]);
     }
-    return { points: trimmed, apex: null };
+    return { points: trimmed, apex: null, hits };
   }
-  return { points, apex };
+  return { points, apex, hits };
 }
 
 export function launchBall(pullX, pullY, pullDist = Math.hypot(pullX, pullY)) {

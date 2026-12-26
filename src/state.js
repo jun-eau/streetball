@@ -9,7 +9,7 @@ const bgCtx = bgCanvas ? bgCanvas.getContext('2d', { alpha: false }) : null;
 const PARTICLE_POOL_SIZE = 240;
 const particlePool = new Array(PARTICLE_POOL_SIZE);
 for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
-  particlePool[i] = { active: false, x: 0, y: 0, vx: 0, vy: 0, r: 2, color: '#FFF', life: 0, maxLife: 1 };
+  particlePool[i] = { active: false, x: 0, y: 0, vx: 0, vy: 0, r: 2, color: '#FFF', life: 0, maxLife: 1, shape: 'circle', angle: 0, vAngle: 0 };
 }
 
 export const state = {
@@ -66,6 +66,13 @@ export const state = {
     embers: [],
     windRibbons: [],
     crowd: [],
+    petals: [],
+    bubbles: [],
+    sandMotes: [],
+    smokePuffs: [],
+    seagull: { x: -60, y: 190, vx: 38, wingPhase: 0, timer: 2 },
+    mantaRay: { x: -120, y: 310, vx: 22, flapPhase: 0, timer: 1.5 },
+    bobombs: [],
     subwayTrain: { x: -400, active: false, timer: 4 }
   },
 
@@ -122,6 +129,7 @@ export const state = {
     bumpersBrokenThisRound: 0,
     hasBouncyCeiling: false,
     ceilingPulse: 0,
+    ceilingHitX: 225,
     phase: 'PLAYING',
     overtime: false,
     hasShotOnce: false,
