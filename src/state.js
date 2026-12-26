@@ -78,7 +78,7 @@ export const state = {
 
   run: {
     roundNum: 1,
-    targetScore: 10,
+    targetScore: 8,
     courtTargetMult: 1,
     courtIsHighStakes: false,
     courtBaseToys: ['ring'],

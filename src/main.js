@@ -289,7 +289,7 @@ function generatePlaystyleOffer(excludeKeys = new Set()) {
     if (run.playstyles.length < maxSlots) {
       pickPool = Math.random() < 0.65 ? newPool : upgradePool;
     } else {
-      pickPool = Math.random() < 0.55 ? upgradePool : newPool;
+      pickPool = Math.random() < 0.75 ? upgradePool : newPool;
     }
   } else {
     pickPool = newPool.length > 0 ? newPool : upgradePool;
@@ -491,7 +491,7 @@ function generateRiskRewardOffer(excludeKeys = new Set()) {
   if (!pairs.length) return null;
   const pick = pairs[Math.floor(Math.random() * pairs.length)];
   const { r, d, key } = pick;
-  const isCombo = (r.id === 'base_plus5' && (hasPlaystyle('pure_sniper') || hasPlaystyle('pinball_wizard')))
+  const isCombo = (r.id === 'base_plus10' && (hasPlaystyle('pure_sniper') || hasPlaystyle('pinball_wizard')))
     || (r.id === 'extra_balls2' && (hasPerk('clutch_closer') || hasPlaystyle('overkill_bank')))
     || (r.id === 'fourth_slot' && run.playstyles.length >= 2)
     || (r.id === 'swish_x2' && (run.persistentRack.includes('magnet') || hasPlaystyle('pure_sniper')));

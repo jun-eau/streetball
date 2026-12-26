@@ -118,7 +118,7 @@ function triggerShake(mag = 2.5, dur = 0.14) {
 }
 
 export function spawnPersistentRing(x, y, mult = 2) {
-  if (hasBossCounter('no_rings')) return;
+  if (hasBossCounter('no_rings')) return null;
   const roundSpawnedRings = state.roundSpawnedRings;
   const rmLvl = getPlaystyleLevel('ring_master');
   const rmMin = rmLvl === 3 ? 4 : (rmLvl === 2 ? 3 : (rmLvl === 1 ? 2.5 : 1));
@@ -128,18 +128,20 @@ export function spawnPersistentRing(x, y, mult = 2) {
   for (let i = 0; i < roundSpawnedRings.length; i++) {
     if (!roundSpawnedRings[i].hit) activeCount++;
   }
-  if (activeCount >= 2) return;
+  if (activeCount >= 2) return null;
 
   const clampedX = Math.max(64, Math.min(WORLD_W - 76, x));
   const clampedY = Math.max(RAINMAKER_Y + 28, Math.min(FLOOR_Y - 90, y));
-  roundSpawnedRings.push({
+  const rg = {
     x: clampedX, y: clampedY,
     r: BALL_R * 1.75,
     hit: false, phase: 0, mult: finalMult
-  });
+  };
+  roundSpawnedRings.push(rg);
   state.pools.shockwaves.push({ x: clampedX, y: clampedY, r: BALL_R * 0.8, maxR: BALL_R * 4.2, life: 0.42, maxLife: 0.42, color: finalMult >= 3 ? '#F59E0B' : '#FDE047' });
   sound.playChime(4);
   spawnParticles(clampedX, clampedY, 14, '#FDE047', 40, 140, 0.45);
+  return rg;
 }
 
 // 3-Arc Solvability Check on Spawn
@@ -160,7 +162,7 @@ export function isBallSpotSolvable(sx, sy, baseType = (state.run.roundQueue[0] |
   const targetHoop = hoops[0];
   if (!targetHoop) return true;
   const dartG = isSuperBall('dart') ? 0.58 : 0.68;
-  const gMult = (baseType === 'dart' ? dartG : (baseType === 'heavy' ? 1.5 : 1.0)) * (hasTwist('LOW-G') ? 0.72 : 1.0) * (hasBossCounter('heavy_air') ? 1.25 : 1.0);
+  const gMult = (baseType === 'dart' ? dartG : (baseType === 'heavy' ? 1.75 : 1.0)) * (hasTwist('LOW-G') ? 0.72 : 1.0) * (hasBossCounter('heavy_air') ? 1.25 : 1.0);
   const g = GRAVITY * gMult;
   const wind = (baseType === 'heavy' || baseType === 'dart') ? 0 : state.run.windX;
   const testTimes = [0.62, 0.88, 1.15];
@@ -259,7 +261,7 @@ function integrateBallForces(b, dt, isPreview, simCtx = null) {
     ? 0
     : ((b.base === 'drop' && b.dropTriggered)
       ? 1.2
-      : (b.base === 'dart' ? dartG : (b.base === 'heavy' ? 1.5 : 1.0)));
+      : (b.base === 'dart' ? dartG : (b.base === 'heavy' ? 1.75 : 1.0)));
   if (b.base !== 'straight') {
     gMult *= (hasTwist('LOW-G') ? 0.72 : 1.0) * (hasBossCounter('heavy_air') ? 1.25 : 1.0);
     for (let gi = 0; gi < lowGBubbles.length; gi++) {
@@ -501,17 +503,17 @@ function handleBallScored(ball, hoop, callbacks) {
   let base = isSwish ? 4 : 2;
   const tags = [{ text: isSwish ? 'SWISH +4' : 'MAKE +2', color: isSwish ? '#FFB84D' : '#FFFFFF' }];
 
-  if (hasRiskReward('base_plus5')) {
-    base += 5;
-    tags.push({ text: 'BASE +5', color: '#FDE047' });
+  if (hasRiskReward('base_plus10')) {
+    base += 10;
+    tags.push({ text: 'BASE +10', color: '#FDE047' });
   }
-  if (isSwish && ball.base === 'standard') {
+  if (ball.base === 'straight') {
     base += 3;
-    tags.push({ text: 'CLEAN +3', color: '#FDBA74' });
+    tags.push({ text: 'STRAIGHT +3', color: '#A3E635' });
   }
   if (isSwish && ball.base === 'dart' && isSuperBall('dart')) {
-    base += 4;
-    tags.push({ text: 'LASER +4', color: '#22D3EE' });
+    base += 2;
+    tags.push({ text: 'LASER +2', color: '#22D3EE' });
   }
   if (ball.base === 'heavy') {
     const titanIron = isSuperBall('heavy');
@@ -1018,7 +1020,7 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
             const dartG = isSuperBall('dart') ? 0.58 : 0.68;
             const gEff = b.base === 'straight'
               ? 0
-              : GRAVITY * (b.base === 'dart' ? dartG : (b.base === 'heavy' ? 1.5 : 1.0)) * (hasTwist('LOW-G') ? 0.72 : 1.0) * (hasBossCounter('heavy_air') ? 1.25 : 1.0);
+              : GRAVITY * (b.base === 'dart' ? dartG : (b.base === 'heavy' ? 1.75 : 1.0)) * (hasTwist('LOW-G') ? 0.72 : 1.0) * (hasBossCounter('heavy_air') ? 1.25 : 1.0);
             const aWind = (b.base !== 'heavy' && b.base !== 'dart' && b.base !== 'straight') ? run.windX : 0;
             b.vx = (hFuture.x - b.x) / tFlight - 0.5 * aWind * tFlight;
             b.vy = ((hFuture.y - 4) - b.y - 0.5 * gEff * tFlight * tFlight) / tFlight;
@@ -1256,7 +1258,11 @@ export function stepPhysics(dt, callbacks = {}) {
       }
       if (b.base === 'ring' && !b.ringDropped) {
         b.ringDropped = true;
-        spawnPersistentRing(b.x, b.y, isSuperBall('ring') ? 3 : 2);
+        const droppedRing = spawnPersistentRing(b.x, b.y, isSuperBall('ring') ? 3 : 2);
+        if (droppedRing) {
+          if (!b.hitRingRefs) b.hitRingRefs = [];
+          b.hitRingRefs.push(droppedRing);
+        }
       }
       if (b.base === 'split' && !b.hasSplit) {
         b.hasSplit = true;

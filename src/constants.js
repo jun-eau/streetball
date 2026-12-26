@@ -4,16 +4,16 @@
  * ========================================================================= */
 
 export const BASE_BALLS = {
-  standard: { id: 'standard', name: 'Standard',    icon: '🏀', color: '#F26A1B', radius: 17,   desc: 'Balanced throw. +3 bonus on clean Swish.' },
+  standard: { id: 'standard', name: 'Standard',    icon: '🏀', color: '#F26A1B', radius: 17,   desc: 'Balanced throw. Pure baseline.' },
   heavy:    { id: 'heavy',    name: 'Iron Ball',   icon: '⚙️', color: '#64748B', radius: 17,   desc: 'Heavy throw. +4 every make; ignores wind & smashes blockers + 1 bumper.', superName: 'Titan Iron',      superDesc: '+8 every make, smashes 2 bumpers + heavy net whip!' },
   super:    { id: 'super',    name: 'Superball',   icon: '🟣', color: '#D946EF', radius: 17,   desc: 'Ultra bouncy. +1x multiplier for every bounce.',                         superName: 'Turbo Superball', superDesc: 'Ultra bouncy with +2x multiplier for every bounce!' },
   ghost:    { id: 'ghost',    name: 'Ghost Ball',  icon: '👻', color: '#A78BFA', radius: 17,   desc: 'Phases through obstacles & backboard; +1x per object phased.',           superName: 'Phantom Ball',    superDesc: '+2x multiplier for every obstacle or board phased!' },
   ring:     { id: 'ring',     name: 'Ring Ball',   icon: '🌟', color: '#FACC15', radius: 17,   desc: 'Drops a x2 Ring at its peak for your next shots.',                       superName: 'Gold Ring Ball',  superDesc: 'Drops a x3 Gold Ring at its peak for your next shots!' },
-  dart:     { id: 'dart',     name: 'Dart Ball',   icon: '⚡', color: '#06B6D4', radius: 12.5, desc: 'Small, fast low-gravity laser. Ignores wind & threads tight gaps.',      superName: 'Laser Dart',      superDesc: 'Flatter 0.58x gravity +4 bonus on clean Swish!' },
+  dart:     { id: 'dart',     name: 'Dart Ball',   icon: '⚡', color: '#06B6D4', radius: 12.5, desc: 'Small, fast low-gravity laser. Ignores wind & threads tight gaps.',      superName: 'Laser Dart',      superDesc: 'Flatter 0.58x gravity +2 bonus on clean Swish!' },
   split:    { id: 'split',    name: 'Split Ball',  icon: '💠', color: '#38BDF8', radius: 17,   desc: 'Splits into 2 balls right at its peak.',                                 superName: 'Triple Split',    superDesc: 'Splits into 3 balls right at its peak!' },
   magnet:   { id: 'magnet',   name: 'Magnet Ball', icon: '🧲', color: '#FDE047', radius: 17,   desc: 'Locks onto the hoop at its peak and curves straight to the rim.',        superName: 'Super Magnet',    superDesc: 'Stronger hoop lock + x1.5 on clean Swish!' },
   drop:     { id: 'drop',     name: 'Drop Ball',     icon: '⚓', color: '#38BDF8', radius: 17,   desc: 'Stops horizontally at its peak and drops straight down.',                   superName: 'Meteor Drop',     superDesc: 'Faster plunge, smashes obstacles below & scores x2!' },
-  straight: { id: 'straight', name: 'Straight-Shot', icon: '🏹', color: '#A3E635', radius: 15.5, desc: 'Zero-gravity line drive. Ignores wind; x1.5 on bank or bounce makes.',     superName: 'Railgun',         superDesc: 'Smashes Glass & Blockers at full speed + x2.5 on bank or bounce makes!' }
+  straight: { id: 'straight', name: 'Straight-Shot', icon: '🏹', color: '#A3E635', radius: 15.5, desc: 'Zero-gravity line drive. +3 base pts; ignores wind & x1.5 on bank/bounce makes.',     superName: 'Railgun',         superDesc: 'Smashes Glass & Blockers at full speed + x2.5 on bank or bounce makes!' }
 };
 
 export const SPECIAL_BALL_IDS = ['heavy', 'super', 'ghost', 'ring', 'dart', 'split', 'magnet', 'drop', 'straight'];
@@ -134,7 +134,7 @@ export const CORE_PERKS = [
 ];
 
 export const RISK_REWARDS = [
-  { id: 'base_plus5',      name: 'Base Power',     icon: '⚡', plus: '+ 5 Base Score on every make' },
+  { id: 'base_plus10',     name: 'Base Power',     icon: '⚡', plus: '+ 10 Base Score on every make' },
   { id: 'all_x25',         name: 'Big Multiplier', icon: '🎯', plus: '+ All shots worth x2.5' },
   { id: 'swish_x2',        name: 'Big Swish',      icon: '💎', plus: '+ Swishes worth x2' },
   { id: 'swish_refund',    name: 'Swish Refund',   icon: '🩸', plus: '+ Swishes refund ball' },
@@ -197,7 +197,7 @@ export const OVERTIME_TWISTS = ['LOW-G', 'BOUNCY FLOOR', 'DOUBLE RINGS', 'STRONG
 
 export const GAUNTLET_ROUNDS = 15;
 
-export const GAUNTLET_TARGETS = [10, 14, 19, 24, 31, 40, 50, 62, 76, 94, 115, 140, 170, 205, 250];
+export const GAUNTLET_TARGETS = [8, 11, 15, 20, 26, 34, 44, 56, 70, 88, 110, 136, 168, 205, 250];
 
 export function getCourtPosition(r) {
   return ((Math.max(1, r) - 1) % 3) + 1;
