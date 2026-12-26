@@ -4,7 +4,7 @@
  * ========================================================================= */
 
 const STORAGE_KEY = 'streetball_run_logs_v1';
-const LOG_VERSION = 'V6.6';
+const LOG_VERSION = 'V6.7';
 const MAX_COMPLETED_RUNS = 5;
 
 let currentRun = null;

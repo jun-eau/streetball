@@ -1165,8 +1165,10 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
   run.targetScore = Math.max(1, Math.round(getTargetForRound(run.roundNum) * getTargetModifierMult(true)));
 
   if (!preserveScore) {
-    // Cap Carry Over at 50% of next round's goal
-    const maxCarry = Math.floor(run.targetScore * 0.5);
+    // Clamp carryover to Overkill Bank's actual cap ratio (40% / 60% / 75%)
+    const obLvl = getPlaystyleLevel('overkill_bank');
+    const obRatio = obLvl === 3 ? 0.75 : (obLvl === 2 ? 0.60 : 0.40);
+    const maxCarry = Math.floor(run.targetScore * obRatio);
     run.roundScore = Math.min(run.carryoverPts, maxCarry);
     run.carryoverPts = 0;
 
@@ -1177,6 +1179,8 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
 
     run.shotIndexInRound = 0;
     run.shotScoredCount = 0;
+    run.shotRefunded = false;
+    run.roundRefunds = 0;
     run.shrinkCount = 0;
     run.activeTwinIdx = 0;
     run.lastTwinScoredIdx = -1;
@@ -1423,6 +1427,7 @@ export function pickBallSpawn(isSolvableFn = () => true) {
     touchedBoard: false,
     touchedFloor: false,
     bounces: 0,
+    bounceCd: 0,
     floorBounces: 0,
     flightTime: 0,
     ringMultHit: 1,

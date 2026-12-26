@@ -13,7 +13,7 @@ export const BASE_BALLS = {
   split:    { id: 'split',    name: 'Split Ball',  icon: '💠', color: '#38BDF8', radius: 17,   desc: 'Splits into 2 balls right at its peak.',                                 superName: 'Triple Split',    superDesc: 'Splits into 3 balls right at its peak!' },
   magnet:   { id: 'magnet',   name: 'Magnet Ball', icon: '🧲', color: '#FDE047', radius: 17,   desc: 'Locks onto the hoop at its peak and curves straight to the rim.',        superName: 'Super Magnet',    superDesc: 'Stronger hoop lock + x1.5 on clean Swish!' },
   drop:     { id: 'drop',     name: 'Drop Ball',     icon: '⚓', color: '#38BDF8', radius: 17,   desc: 'Stops horizontally at its peak and drops straight down.',                   superName: 'Meteor Drop',     superDesc: 'Faster plunge, smashes obstacles below & scores x2!' },
-  straight: { id: 'straight', name: 'Straight-Shot', icon: '🏹', color: '#A3E635', radius: 15.5, desc: 'Zero-gravity line drive. +3 base pts; ignores wind & x1.5 on bank/bounce makes.',     superName: 'Railgun',         superDesc: 'Smashes Glass & Blockers at full speed + x2.5 on bank or bounce makes!' }
+  straight: { id: 'straight', name: 'Straight-Shot', icon: '🏹', color: '#A3E635', radius: 15.5, desc: 'Zero-gravity line drive. +3 base pts; ignores wind & x1.5 on bank/bounce makes.',     superName: 'Railgun',         superDesc: 'Smashes Glass & Blockers at full speed + x2 on bank or bounce makes!' }
 };
 
 export const SPECIAL_BALL_IDS = ['heavy', 'super', 'ghost', 'ring', 'dart', 'split', 'magnet', 'drop', 'straight'];
@@ -64,9 +64,9 @@ export const PLAYSTYLES = [
     name: 'Pinball Wizard',
     icon: '⚡',
     levels: [
-      '+2 spaced bumpers; +4 pts & +0.5x per bounce.',
-      '+6 pts & +0.75x per bounce.',
-      '+3 bumpers; +8 pts & +1x per bounce.'
+      '+2 spaced bumpers; +3 pts & +0.5x per bounce.',
+      '+5 pts & +0.75x per bounce.',
+      '+3 bumpers; +7 pts & +1x per bounce.'
     ]
   },
   {
@@ -84,9 +84,9 @@ export const PLAYSTYLES = [
     name: 'Roof Shot',
     icon: '🌈',
     levels: [
-      'Permanent Bouncy Ceiling; roof banks x2.',
-      'x2.5 + ceiling speed boost toward rim.',
-      'x3.5 + roof hit turns ball into blocker/glass smasher.'
+      'Permanent Bouncy Ceiling; roof banks x1.75.',
+      'x2.25 + ceiling speed boost toward rim.',
+      'x3 + roof hit turns ball into blocker/glass smasher.'
     ]
   },
   {
@@ -114,9 +114,9 @@ export const PLAYSTYLES = [
     name: 'Gravity Slam',
     icon: '⬇️',
     levels: [
-      'Tap mid-air to slam down; slammed makes x2 + wider rim forgiveness.',
-      'x2.5 + wider rim forgiveness; slammed rim-ins count as Swishes.',
-      'x3.5 + slam pulls airborne balls toward rim center.'
+      'Tap high mid-air to slam down; slammed makes x1.75 + wider rim forgiveness.',
+      'x2.25 + wider rim forgiveness; slammed rim-ins count as Swishes.',
+      'x2.75 + slam pulls airborne balls toward rim center.'
     ]
   }
 ];
@@ -128,13 +128,13 @@ export const CORE_PERKS = [
   { id: 'clutch_closer', maxStacks: 1, incompatibleWith: [],            gold: false, name: 'Clutch Closer', icon: '⏱️', desc: 'Last ball in your rack is worth x2.5.' },
   { id: 'quick_fire',    maxStacks: 1, incompatibleWith: [],            gold: true,  name: 'Quick Fire',    icon: '🔥', desc: 'On Fire (x2) triggers after 2 Swishes instead of 3.' },
   { id: 'heavy_hitter',  maxStacks: 1, incompatibleWith: [],            gold: false, name: 'Heavy Hitter',  icon: '🔨', desc: 'Smash & Shatter bonuses +6; Iron Ball throws +10% harder & +2 dunk pts.' },
-  { id: 'hot_hand',      maxStacks: 1, incompatibleWith: [],            gold: false, name: 'Hot Hand',      icon: '🖐️', desc: 'Consecutive makes (2+) stack +0.2x multiplier per shot until a miss.' },
+  { id: 'hot_hand',      maxStacks: 1, incompatibleWith: [],            gold: false, name: 'Hot Hand',      icon: '🖐️', desc: 'Consecutive makes (2+) stack +0.2x multiplier per shot (max x3.0) until a miss.' },
   { id: 'big_backboard', maxStacks: 2, incompatibleWith: [],            gold: false, name: 'Big Backboard', icon: '📐', desc: 'Backboard grows +40% taller (stacks to +80%).' },
   { id: 'sweet_spot',    maxStacks: 1, incompatibleWith: [],            gold: true,  name: 'Sweet Spot',    icon: '📌', desc: 'Hitting the front of the backboard banks straight into the center of the hoop!' }
 ];
 
 export const RISK_REWARDS = [
-  { id: 'base_plus10',     name: 'Base Power',     icon: '⚡', plus: '+ 10 Base Score on every make' },
+  { id: 'base_plus8',      name: 'Base Power',     icon: '⚡', plus: '+ 8 Base Score on every make' },
   { id: 'all_x25',         name: 'Big Multiplier', icon: '🎯', plus: '+ All shots worth x2.5' },
   { id: 'swish_x2',        name: 'Big Swish',      icon: '💎', plus: '+ Swishes worth x2' },
   { id: 'swish_refund',    name: 'Swish Refund',   icon: '🩸', plus: '+ Swishes refund ball' },

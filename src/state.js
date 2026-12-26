@@ -124,6 +124,8 @@ export const state = {
     streak: 0,
     shotIndexInRound: 0,
     shotScoredCount: 0,
+    shotRefunded: false,
+    roundRefunds: 0,
     shrinkCount: 0,
     activeTwinIdx: 0,
     lastTwinScoredIdx: -1,
