@@ -1,0 +1,957 @@
+/* =========================================================================
+ * TIER 1 DOMAIN MODULE — Fixed-timestep physics, collisions & aim preview
+ * Imports ONLY: constants.js, state.js, audio.js (ZERO horizontal imports)
+ * ========================================================================= */
+import { MAX_PULL_PX, PARTICLE_POOL_SIZE, TRAIL_LEN } from './constants.js';
+import { state } from './state.js';
+import { sound } from './audio.js';
+
+function perkCount(id) { return state.run.perks[id] || 0; }
+function hasPerk(id) { return perkCount(id) > 0; }
+function hasRiskDownside(id) { return hasPerk(id) && !state.run.cleansedRisks[id]; }
+function hasBoost(id) { return state.run.activeBoosts.some(b => b.id === id && b.roundsLeft > 0); }
+function hasTwist(t) { return state.run.otTwists.includes(t); }
+
+function distToSegment(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1, dy = y2 - y1;
+  const l2 = dx * dx + dy * dy;
+  if (l2 === 0) return Math.hypot(px - x1, py - y1);
+  let t = ((px - x1) * dx + (py - y1) * dy) / l2;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+function createTrailBuffer() {
+  const buf = new Array(TRAIL_LEN);
+  for (let i = 0; i < TRAIL_LEN; i++) buf[i] = { x: 0, y: 0 };
+  return buf;
+}
+
+function computeRimWidth() {
+  const { BALL_R } = state.view;
+  let mult = 2.25;
+  if (hasRiskDownside('tiny_rim')) mult *= 0.85;
+  if (hasBoost('mega_rim')) mult *= 1.25;
+  if (state.run.bossType === 'shrink_portals') {
+    mult *= Math.max(0.74, 1 - state.run.shrinkCount * 0.065);
+  }
+  return mult * (BALL_R * 2);
+}
+
+function updateHoopGeometry(h, dt) {
+  const { H, BALL_R } = state.view;
+  h.rimW = computeRimWidth();
+  if (state.run.bossType === 'moving') {
+    h.motionTime += dt * 1.45;
+    h.x = h.baseX;
+    h.y = h.baseY + Math.sin(h.motionTime) * Math.min(54, H * 0.065);
+  } else {
+    h.x = h.baseX;
+    h.y = h.baseY;
+  }
+
+  h.flexVel += (-h.flexOffset * 260 - h.flexVel * 14) * dt;
+  h.flexOffset += h.flexVel * dt;
+  const ry = h.y + h.flexOffset;
+
+  h.rimLeftX = h.x - h.rimW * 0.5;
+  h.rimRightX = h.x + h.rimW * 0.5;
+  h.boardX = h.rimRightX + 10;
+  h.boardTop = h.y - BALL_R * 4.2;
+  h.boardBottom = h.y + BALL_R * 1.3;
+  h.net.syncTop(h.rimLeftX + 2, h.rimRightX - 2, ry);
+}
+
+export function spawnParticles(x, y, count, color, sMin, sMax, life = 0.55) {
+  const particlePool = state.pools.particlePool;
+  let spawned = 0;
+  for (let i = 0; i < PARTICLE_POOL_SIZE && spawned < count; i++) {
+    const p = particlePool[i];
+    if (!p.active) {
+      const a = Math.random() * Math.PI * 2;
+      const s = sMin + Math.random() * (sMax - sMin);
+      p.active = true;
+      p.x = x; p.y = y;
+      p.vx = Math.cos(a) * s; p.vy = Math.sin(a) * s - 40;
+      p.r = 2 + Math.random() * 3.0;
+      p.color = color; p.life = life; p.maxLife = life;
+      spawned++;
+    }
+  }
+}
+
+function spawnCallout(text, x, y, color = '#FFFFFF', scale = 1, delay = 0) {
+  const { W } = state.view;
+  state.pools.callouts.push({ text, x: Math.max(82, Math.min(W - 82, x)), y, color, scale, delay, life: 1.1, maxLife: 1.1 });
+}
+
+function triggerShake(mag = 2.5, dur = 0.14) {
+  state.run.shakeMag = mag;
+  state.run.shakeTime = dur;
+}
+
+function spawnPersistentRing(x, y, mult = 2) {
+  const { W, FLOOR_Y, BALL_R, RAINMAKER_Y } = state.view;
+  const roundSpawnedRings = state.roundSpawnedRings;
+
+  let activeCount = 0;
+  for (let i = 0; i < roundSpawnedRings.length; i++) {
+    if (!roundSpawnedRings[i].hit) activeCount++;
+  }
+  if (activeCount >= 2) return;
+
+  const clampedX = Math.max(64, Math.min(W - 76, x));
+  const clampedY = Math.max(RAINMAKER_Y + 28, Math.min(FLOOR_Y - 90, y));
+  roundSpawnedRings.push({
+    x: clampedX, y: clampedY,
+    r: BALL_R * 1.75,
+    hit: false, phase: 0, mult
+  });
+  state.pools.shockwaves.push({ x: clampedX, y: clampedY, r: BALL_R * 0.8, maxR: BALL_R * 4.2, life: 0.42, maxLife: 0.42, color: mult >= 3 ? '#F59E0B' : '#FDE047' });
+  sound.playChime(4);
+  spawnParticles(clampedX, clampedY, 14, '#FDE047', 40, 140, 0.45);
+}
+
+// 3-Arc Solvability Check on Spawn
+export function isBallSpotSolvable(sx, sy, baseType = (state.run.roundQueue[0] ? state.run.roundQueue[0].base : 'standard')) {
+  const { GRAVITY, CEILING_Y, BALL_R } = state.view;
+  const { hoops, bumpers, blockers, glassPanes } = state.court;
+
+  for (let i = 0; i < bumpers.length; i++) {
+    if (!bumpers[i].broken && Math.hypot(sx - bumpers[i].x, sy - bumpers[i].y) < 110) return false;
+  }
+  for (let i = 0; i < blockers.length; i++) {
+    if (!blockers[i].stunned && Math.hypot(sx - blockers[i].x, sy - blockers[i].y) < 110) return false;
+  }
+  for (let i = 0; i < glassPanes.length; i++) {
+    if (!glassPanes[i].broken && Math.hypot(sx - glassPanes[i].x, sy - glassPanes[i].y) < 110) return false;
+  }
+  if (baseType === 'ghost') return true;
+
+  const targetHoop = hoops[0];
+  if (!targetHoop) return true;
+  const gMult = (baseType === 'heavy' ? 1.5 : 1.0) * (hasTwist('LOW-G') ? 0.72 : 1.0);
+  const g = GRAVITY * gMult;
+  const wind = baseType === 'heavy' ? 0 : state.run.windX;
+  const testTimes = [0.62, 0.88, 1.15];
+
+  for (let ti = 0; ti < testTimes.length; ti++) {
+    const T = testTimes[ti];
+    const vx0 = (targetHoop.x - sx - 0.5 * wind * T * T) / T;
+    const vy0 = (targetHoop.y - 24 - sy - 0.5 * g * T * T) / T;
+    let blocked = false;
+    for (let s = 1; s <= 18; s++) {
+      const t = (s / 18) * T;
+      const px = sx + vx0 * t + 0.5 * wind * t * t;
+      const py = sy + vy0 * t + 0.5 * g * t * t;
+      if (py < CEILING_Y + 10) { blocked = true; break; }
+      for (let pi = 0; pi < bumpers.length; pi++) {
+        const bp = bumpers[pi];
+        if (!bp.broken && Math.hypot(px - bp.x, py - bp.y) < bp.r + BALL_R) { blocked = true; break; }
+      }
+      if (blocked) break;
+    }
+    if (!blocked) return true;
+  }
+  return false;
+}
+
+function getActiveHoopForMagnet() {
+  const { hoops } = state.court;
+  for (let i = 0; i < hoops.length; i++) {
+    if (!hoops[i].twinLocked && !hoops[i].shielded) return hoops[i];
+  }
+  return hoops[0] || null;
+}
+
+function collideCircle(ball, cx, cy, cr, restitution, onHit) {
+  const dx = ball.x - cx, dy = ball.y - cy;
+  const minD = ball.r + cr;
+  const d2 = dx * dx + dy * dy;
+  if (d2 < minD * minD && d2 > 0.00001) {
+    const d = Math.sqrt(d2);
+    const nx = dx / d, ny = dy / d;
+    ball.x += nx * (minD - d);
+    ball.y += ny * (minD - d);
+    const vn = ball.vx * nx + ball.vy * ny;
+    if (vn < 0) {
+      const spd = -vn;
+      ball.vx -= (1 + restitution) * vn * nx;
+      ball.vy -= (1 + restitution) * vn * ny;
+      const tx = -ny, ty = nx;
+      ball.omega = ((ball.vx * tx + ball.vy * ty) / ball.r) * (ball.base === 'heavy' ? 0.3 : 0.55);
+      if (onHit) onHit(spd, nx, ny);
+      return true;
+    }
+  }
+  return false;
+}
+
+// Unified micro-integrator used by BOTH live physics AND Aiming Preview
+function integrateBallForces(b, dt, isPreview) {
+  const { GRAVITY, CEILING_Y } = state.view;
+  const { lowGBubbles, portals, boostRings } = state.court;
+  const run = state.run;
+
+  let gMult = (b.base === 'heavy' ? 1.5 : 1.0) * (hasTwist('LOW-G') ? 0.72 : 1.0);
+  for (let gi = 0; gi < lowGBubbles.length; gi++) {
+    const bub = lowGBubbles[gi];
+    if (Math.hypot(b.x - bub.x, b.y - bub.y) < bub.r + b.r) {
+      gMult *= 0.25;
+      b.vy -= 420 * dt;
+    }
+  }
+
+  b.vy += GRAVITY * gMult * dt;
+  if (b.base !== 'heavy' && run.windX !== 0) {
+    b.vx += run.windX * dt;
+  }
+
+  // Fixed Descending Rim Magnet (95px normal, 135px Strong Magnet)
+  const hasMag = (b.ench === 'magnet') || hasPerk('soft_rim');
+  if (hasMag && (isPreview || b.state === 'FLYING') && b.vy > -50) {
+    const targetHoop = getActiveHoopForMagnet();
+    if (targetHoop) {
+      const tx = targetHoop.x, ty = targetHoop.y - 8;
+      const dx = tx - b.x, dy = ty - b.y;
+      const d = Math.hypot(dx, dy);
+      const magRadius = (b.ench === 'magnet' && b.superEnch) ? 135 : 95;
+      if (d < magRadius && d > 3) {
+        const strength = b.ench === 'magnet' ? (b.superEnch ? 10.5 : 7.5) : (2.4 + perkCount('soft_rim') * 1.1);
+        const desiredVx = dx * 4.2;
+        const desiredVy = Math.max(120, dy * 4.2 + 95);
+        b.vx += (desiredVx - b.vx) * Math.min(1, strength * dt);
+        b.vy += (desiredVy - b.vy) * Math.min(1, strength * 0.65 * dt);
+      }
+    }
+  }
+
+  b.x += b.vx * dt;
+  b.y += b.vy * dt;
+
+  // Bouncy Ceiling (roof bank shots!)
+  if (run.hasBouncyCeiling && b.y - b.r < CEILING_Y && b.vy < 0) {
+    b.y = CEILING_Y + b.r;
+    b.vy = -b.vy * (b.base === 'super' ? 0.96 : 0.86);
+    if (!isPreview) {
+      b.bounces++;
+      run.ceilingPulse = 1.0;
+      sound.playBumper(); sound.haptic(18);
+      spawnParticles(b.x, CEILING_Y + 4, 10, '#2DD4BF', 40, 150, 0.32);
+    }
+  }
+
+  // Portal Pairs (Blue -> Orange)
+  if (b.portalCd > 0) b.portalCd -= dt;
+  if (b.portalCd <= 0) {
+    for (let pi = 0; pi < portals.length; pi++) {
+      const pt = portals[pi];
+      if (Math.hypot(b.x - pt.x, b.y - pt.y) < pt.r + b.r * 0.4) {
+        b.x = pt.outX; b.y = pt.outY;
+        b.portalCd = 0.35;
+        if (!isPreview) {
+          sound.playPortal(); sound.haptic(18);
+          spawnParticles(pt.x, pt.y, 12, '#38BDF8', 40, 140, 0.35);
+          spawnParticles(pt.outX, pt.outY, 14, '#FB923C', 40, 160, 0.35);
+        }
+        break;
+      }
+    }
+  }
+
+  // Boost Rings
+  if (b.boostCd > 0) b.boostCd -= dt;
+  if (b.boostCd <= 0) {
+    for (let bi = 0; bi < boostRings.length; bi++) {
+      const br = boostRings[bi];
+      if (Math.hypot(b.x - br.x, b.y - br.y) < br.r + b.r * 0.5) {
+        const spd = Math.max(760, Math.hypot(b.vx, b.vy) * 1.45);
+        b.vx = Math.cos(br.angle) * spd;
+        b.vy = Math.sin(br.angle) * spd;
+        b.boostCd = 0.3;
+        if (!isPreview) {
+          br.pulse = 1;
+          sound.playBoost(); sound.haptic(18);
+          spawnParticles(br.x, br.y, 14, '#4ADE80', 60, 180, 0.35);
+        }
+        break;
+      }
+    }
+  }
+
+  // Playable Left Wall
+  if (b.x - b.r < 0 && b.vx < 0) {
+    const wallRest = b.base === 'super' ? 0.95 : (b.base === 'heavy' ? 0.65 : 0.78);
+    b.x = b.r;
+    b.vx = -b.vx * wallRest;
+    if (!isPreview) {
+      b.bounces++;
+      run.leftWallFlash.y = b.y;
+      run.leftWallFlash.life = 1.0;
+      sound.playWallBounce(); sound.haptic(18);
+      spawnParticles(4, b.y, 10, '#38BDF8', 40, 140, 0.3);
+      if (hasPerk('left_wall_ghost') && !b.tempGhost) {
+        b.tempGhost = true;
+        spawnCallout('LEFT WALL x3!', 78, b.y - 18, '#C084FC', 0.95);
+      }
+    }
+  }
+}
+
+export function triggerRingCheck(b, prevX, prevY, ringList, isSpawned) {
+  if (b.flightTime < 0.18) return;
+  for (let ri = 0; ri < ringList.length; ri++) {
+    const rg = ringList[ri];
+    if (rg.hit) continue;
+    const d = distToSegment(rg.x, rg.y, prevX, prevY, b.x, b.y);
+    if (d < b.r + rg.r * 0.9) {
+      rg.hit = true;
+      const m = rg.mult || 2;
+      b.ringMultHit = Math.max(b.ringMultHit, m);
+      sound.playChime(4);
+      sound.haptic(18);
+      spawnParticles(rg.x, rg.y, 16, '#FACC15', 50, 170, 0.42);
+      spawnCallout(isSpawned ? `RING x${m}!` : `BONUS RING x${m}!`, rg.x, rg.y - 22, '#FACC15', 0.98);
+    }
+  }
+}
+
+function handleBallScored(ball, hoop, callbacks) {
+  const { RAINMAKER_Y } = state.view;
+  const { hoops } = state.court;
+  const run = state.run;
+
+  ball.state = 'SCORED';
+  run.shotScoredCount++;
+  const heavyWhip = (ball.ench === 'giant' && ball.superEnch) ? 185 : ((ball.ench === 'giant' || ball.base === 'heavy') ? 140 : 95);
+  hoop.flexVel = heavyWhip;
+  run.crowdHype = 1.0;
+
+  const isGlassBank = hasPerk('glass_bank') && ball.touchedBoard;
+  const isSwish = (!ball.touchedRim && !ball.touchedBoard) || isGlassBank;
+  const isRainmaker = ball.peakY <= RAINMAKER_Y;
+  const isBank = ball.touchedBoard && !isGlassBank;
+
+  run.streak = isSwish ? run.streak + 1 : 0;
+  if (run.bossType === 'shrink_portals') run.shrinkCount++;
+
+  if (hasRiskDownside('swish_only') && !isSwish) {
+    sound.playRim(500);
+    spawnCallout('RIM-IN: 0 PTS', hoop.x - 12, hoop.y - 28, '#FCA5A5', 1.0);
+    return;
+  }
+
+  let base = isSwish ? 4 : 2;
+  const tags = [{ text: isSwish ? 'SWISH +4' : 'MAKE +2', color: isSwish ? '#FFB84D' : '#FFFFFF' }];
+
+  if (isSwish && ball.base === 'standard') {
+    base += 2;
+    tags.push({ text: 'CLEAN +2', color: '#FDBA74' });
+  }
+  if (isRainmaker) {
+    base += 3;
+    tags.push({ text: 'RAINMAKER +3', color: '#FDE047' });
+  }
+  if (isBank) {
+    base += 2;
+    tags.push({ text: 'BANK +2', color: '#7DD3FC' });
+  }
+  if (ball.bounces > 0) {
+    const per = hasPerk('pinball_pro') ? 4 : 2;
+    const bonus = ball.bounces * per;
+    base += bonus;
+    tags.push({ text: `RICOCHET +${bonus}`, color: '#F0ABFC' });
+  }
+  if (ball.shatteredSomething) {
+    base += 3;
+    tags.push({ text: 'SHATTER +3', color: '#22D3EE' });
+  }
+
+  let mult = 1;
+  if (ball.base === 'super' && ball.bounces > 0) {
+    const step = ball.superBase ? 2 : 1;
+    const sMult = 1 + ball.bounces * step;
+    mult *= sMult;
+    tags.push({ text: `${ball.superBase ? 'TURBO' : 'SUPER'} x${sMult}`, color: '#E879F9' });
+  }
+  if (ball.ringMultHit > 1) {
+    mult *= ball.ringMultHit;
+    tags.push({ text: `RING x${ball.ringMultHit}`, color: '#FACC15' });
+  }
+  const isOnFireBall = ball.ench === 'fire' || hasBoost('hot_rack');
+  if (isOnFireBall && !ball.touchedFloor) {
+    const fMult = (ball.ench === 'fire' && ball.superEnch) ? 3 : 2;
+    mult *= fMult;
+    tags.push({ text: fMult === 3 ? 'BLUE FLAME x3' : 'FIRE x2', color: fMult === 3 ? '#38BDF8' : '#FB923C' });
+  }
+  if (ball.tempGhost) {
+    mult *= 3;
+    tags.push({ text: 'LEFT WALL x3', color: '#C084FC' });
+  }
+  if (isSwish && hasPerk('tiny_rim')) {
+    mult *= 3;
+    tags.push({ text: 'TINY RIM x3', color: '#38BDF8' });
+  }
+  if (hasPerk('short_aim')) {
+    mult *= 2;
+    tags.push({ text: 'SHORT SIGHT x2', color: '#FCA5A5' });
+  }
+  if (hasBoost('double_fever')) {
+    mult *= 2;
+    tags.push({ text: 'FEVER x2', color: '#2DD4BF' });
+  }
+  if (run.streak >= 3) {
+    mult *= 2;
+    tags.push({ text: 'ON FIRE x2', color: '#FB923C' });
+  }
+  if (run.shotScoredCount === 2) {
+    mult *= 2;
+    tags.push({ text: 'DOUBLE MAKE! x2', color: '#38BDF8' });
+  } else if (run.shotScoredCount >= 3) {
+    mult *= 3;
+    tags.push({ text: 'TRIPLE MAKE! x3', color: '#FDE047' });
+  }
+  if (ball.isLastBall) {
+    mult *= 1.5;
+    tags.push({ text: 'CLUTCH x1.5', color: '#4ADE80' });
+  }
+
+  if (run.bossType === 'twins') {
+    if (run.lastTwinScoredIdx !== -1 && run.lastTwinScoredIdx !== hoop.idx) {
+      mult *= 3;
+      tags.push({ text: 'TWIN RIMS x3', color: '#38BDF8' });
+    }
+    run.lastTwinScoredIdx = hoop.idx;
+    run.activeTwinIdx = hoop.idx === 0 ? 1 : 0;
+    hoops.forEach(hp => { hp.twinLocked = (hp.idx !== run.activeTwinIdx); });
+  }
+
+  const finalPts = Math.round(base * mult);
+
+  if (isSwish && ((isRainmaker && hasPerk('high_arc_refund')) || hasPerk('swish_only'))) {
+    run.roundQueue.push({ base: ball.base, ench: ball.ench, superEnch: ball.superEnch, superBase: ball.superBase });
+    tags.push({ text: '+1 BALL!', color: '#4ADE80' });
+  }
+
+  if (isSwish && hasPerk('swish_ring')) {
+    spawnPersistentRing(hoop.x - 54, hoop.y - 64, 2);
+  }
+
+  run.roundScore += finalPts;
+  run.totalScore += finalPts;
+  if (run.totalScore > run.bestScore) {
+    run.bestScore = run.totalScore;
+    if (callbacks.onSaveBest) callbacks.onSaveBest(run.bestScore);
+  }
+
+  sound.playSwish();
+  sound.haptic([15, 25, 25]);
+  tags.forEach((t, i) => {
+    setTimeout(() => sound.playChime(i + (isSwish ? 1 : 0)), i * 80);
+    spawnCallout(t.text, hoop.x - 14, hoop.y - 28 - i * 24, t.color, i === 0 ? 1.12 : 0.96, i * 0.075);
+  });
+
+  if (finalPts >= 20 || run.shotScoredCount >= 2) {
+    run.hitStop = 0.04;
+    triggerShake(3.4, 0.16);
+    spawnParticles(hoop.x, hoop.y + 14, 28, '#FFB84D', 70, 270, 0.7);
+  } else {
+    spawnParticles(hoop.x, hoop.y + 14, 14, isSwish ? '#FFB84D' : '#FFFFFF', 45, 180, 0.5);
+  }
+
+  if (callbacks.onHUDUpdate) callbacks.onHUDUpdate();
+}
+
+export function stepPhysics(dt, callbacks = {}) {
+  const { W, GRAVITY, FLOOR_Y } = state.view;
+  const {
+    hoops, bumpers, orbitBumpers, bouncePads, rings, blockers,
+    glassPanes, switches, tetherPulses, lowGBubbles, portals, boostRings
+  } = state.court;
+  const { subwayTrain } = state.scenery;
+  const activeBalls = state.activeBalls;
+  const roundSpawnedRings = state.roundSpawnedRings;
+  const run = state.run;
+
+  run.clock += dt;
+
+  for (let i = 0; i < hoops.length; i++) updateHoopGeometry(hoops[i], dt);
+  for (let i = 0; i < orbitBumpers.length; i++) orbitBumpers[i].angle += dt * 1.9;
+  for (let i = 0; i < blockers.length; i++) {
+    const bl = blockers[i];
+    if (!bl.stunned) { bl.phase += dt * bl.speed; bl.y = bl.baseY + Math.sin(bl.phase) * bl.amp; }
+  }
+  for (let i = 0; i < rings.length; i++) rings[i].phase += dt * 2.5;
+  for (let i = 0; i < roundSpawnedRings.length; i++) roundSpawnedRings[i].phase += dt * 2.8;
+  for (let i = 0; i < bumpers.length; i++) if (bumpers[i].pulse > 0) bumpers[i].pulse = Math.max(0, bumpers[i].pulse - dt * 4);
+  for (let i = 0; i < bouncePads.length; i++) if (bouncePads[i].pulse > 0) bouncePads[i].pulse = Math.max(0, bouncePads[i].pulse - dt * 4);
+  for (let i = 0; i < boostRings.length; i++) if (boostRings[i].pulse > 0) boostRings[i].pulse = Math.max(0, boostRings[i].pulse - dt * 4);
+  for (let i = 0; i < lowGBubbles.length; i++) lowGBubbles[i].phase += dt * 1.8;
+  for (let i = 0; i < portals.length; i++) portals[i].phase += dt * 3.2;
+  if (run.ceilingPulse > 0) run.ceilingPulse = Math.max(0, run.ceilingPulse - dt * 4);
+
+  for (let i = tetherPulses.length - 1; i >= 0; i--) {
+    const tp = tetherPulses[i];
+    tp.t += dt * 3.8;
+    if (tp.t >= 1) {
+      hoops.forEach(h => {
+        if (h.shielded) {
+          h.shielded = false;
+          spawnParticles(h.x, h.y - 6, 18, '#4ADE80', 60, 200, 0.45);
+          sound.playShatter();
+        }
+      });
+      tetherPulses.splice(i, 1);
+    }
+  }
+
+  if (run.leftWallFlash.life > 0) run.leftWallFlash.life = Math.max(0, run.leftWallFlash.life - dt * 3.5);
+
+  if (run.biomeIdx === 3) {
+    if (!subwayTrain.active) {
+      subwayTrain.timer -= dt;
+      if (subwayTrain.timer <= 0) { subwayTrain.active = true; subwayTrain.x = -360; triggerShake(1.4, 0.7); }
+    } else {
+      subwayTrain.x += 540 * dt;
+      if (subwayTrain.x > W + 120) { subwayTrain.active = false; subwayTrain.timer = 6 + Math.random() * 5; }
+    }
+  }
+
+  let anyActiveFlying = false;
+  let clutchNearRim = false;
+
+  for (let bi = activeBalls.length - 1; bi >= 0; bi--) {
+    const b = activeBalls[bi];
+    if (b.state !== 'FLYING' && b.state !== 'SCORED') continue;
+
+    const prevX = b.x, prevY = b.y, prevVy = b.vy;
+    b.flightTime += dt;
+
+    if (b.state === 'FLYING' && b.flightTime >= 4.5) {
+      b.state = 'MISSED';
+      continue;
+    }
+
+    integrateBallForces(b, dt, false);
+    b.angle += b.omega * dt;
+    if (b.y < b.peakY) b.peakY = b.y;
+
+    const isGhost = (b.base === 'ghost' || b.tempGhost);
+    const isSmasher = (b.base === 'heavy' || b.ench === 'giant');
+    const maxBumperBreaks = (b.ench === 'giant' && b.superEnch) ? 2 : (b.base === 'heavy' ? 1 : 0);
+
+    if (b.isLastBall && b.state === 'FLYING' && hoops.length > 0) {
+      if (Math.hypot(b.x - hoops[0].x, b.y - hoops[0].y) < 130) clutchNearRim = true;
+    }
+
+    // Apex Triggers: Ring Ball & Split / Triple Split
+    if (b.state === 'FLYING' && prevVy <= 0 && b.vy > 0) {
+      if (b.base === 'ring' && !b.ringDropped) {
+        b.ringDropped = true;
+        spawnPersistentRing(b.x, b.y, b.superBase ? 3 : 2);
+      }
+      if (b.ench === 'split' && !b.hasSplit) {
+        b.hasSplit = true;
+        const mkClone = (vxMult, vyAdd) => ({
+          ...b,
+          r: b.r * 0.85,
+          vx: b.vx * vxMult,
+          vy: b.vy + vyAdd,
+          hasSplit: true,
+          enteredRim: {},
+          trailBuf: createTrailBuffer(),
+          trailHead: 0,
+          trailCount: 0
+        });
+        b.r = b.r * 0.85;
+        const baseVx = b.vx;
+        b.vx = baseVx * 1.12;
+        activeBalls.push(mkClone(0.84, 75));
+        if (b.superEnch) {
+          activeBalls.push(mkClone(0.98, -45)); // Triple Split!
+        }
+        sound.playChime(3);
+        spawnParticles(b.x, b.y, 14, '#38BDF8', 40, 150, 0.35);
+      }
+    }
+
+    triggerRingCheck(b, prevX, prevY, rings, false);
+    triggerRingCheck(b, prevX, prevY, roundSpawnedRings, true);
+
+    for (let si = 0; si < switches.length; si++) {
+      const sw = switches[si];
+      if (!sw.triggered && Math.hypot(b.x - sw.x, b.y - sw.y) < sw.r + b.r) {
+        sw.triggered = true;
+        tetherPulses.push({ x1: sw.x, y1: sw.y, x2: hoops[0].x, y2: hoops[0].y - 6, t: 0 });
+        sound.playBumper(); sound.haptic(18);
+        spawnParticles(sw.x, sw.y, 14, '#4ADE80', 50, 160, 0.4);
+        spawnCallout('SHIELD OPEN!', sw.x, sw.y - 22, '#4ADE80', 1.0);
+      }
+    }
+
+    if (!isGhost) {
+      for (let gi = 0; gi < glassPanes.length; gi++) {
+        const gp = glassPanes[gi];
+        if (gp.broken) continue;
+        const cx = Math.max(gp.x - gp.w * 0.5, Math.min(gp.x + gp.w * 0.5, b.x));
+        const cy = Math.max(gp.y - gp.h * 0.5, Math.min(gp.y + gp.h * 0.5, b.y));
+        const dx = b.x - cx, dy = b.y - cy;
+        if (dx * dx + dy * dy < b.r * b.r) {
+          gp.broken = true;
+          b.shatteredSomething = true;
+          sound.playShatter();
+          sound.haptic(isSmasher ? 40 : 18);
+          spawnParticles(gp.x, gp.y, 20, '#BAE6FD', 60, 220, 0.5);
+          spawnCallout('SHATTER!', gp.x, gp.y - 26, '#BAE6FD', 0.95);
+          if (!isSmasher) {
+            const d = Math.sqrt(dx * dx + dy * dy) || 0.001;
+            const nx = dx / d, ny = dy / d;
+            b.x += nx * (b.r - d); b.y += ny * (b.r - d);
+            const vn = b.vx * nx + b.vy * ny;
+            if (vn < 0) {
+              const rest = b.base === 'super' ? 0.92 : 0.68;
+              b.vx -= (1 + rest) * vn * nx; b.vy -= (1 + rest) * vn * ny;
+              b.bounces++;
+            }
+          }
+        }
+      }
+
+      for (let pi = 0; pi < bumpers.length; pi++) {
+        const bp = bumpers[pi];
+        if (bp.broken) continue;
+        const rest = b.base === 'super' ? 1.05 : (b.base === 'heavy' ? 0.72 : 0.95);
+        collideCircle(b, bp.x, bp.y, bp.r, rest, () => {
+          b.bounces++;
+          if (maxBumperBreaks > 0 && run.bumpersBrokenThisRound < maxBumperBreaks) {
+            bp.broken = true;
+            run.bumpersBrokenThisRound++;
+            b.shatteredSomething = true;
+            run.hitStop = 0.03;
+            triggerShake(3.6, 0.16);
+            sound.playShatter(); sound.haptic(40);
+            spawnParticles(bp.x, bp.y, 22, '#22D3EE', 70, 240, 0.55);
+            spawnCallout('SHATTERED!', bp.x, bp.y - 22, '#22D3EE', 1.0);
+          } else {
+            bp.pulse = 1;
+            sound.playBumper(); sound.haptic(18);
+            spawnParticles(bp.x, bp.y, 8, '#22D3EE', 50, 150, 0.3);
+          }
+        });
+      }
+
+      if (orbitBumpers.length > 0 && hoops.length > 0) {
+        const h0 = hoops[0];
+        for (let oi = 0; oi < orbitBumpers.length; oi++) {
+          const ob = orbitBumpers[oi];
+          const ox = h0.x + Math.cos(ob.angle) * ob.dist, oy = h0.y + Math.sin(ob.angle) * ob.dist;
+          collideCircle(b, ox, oy, ob.r, 0.85, () => {
+            b.bounces++;
+            sound.playBumper(); sound.haptic(18);
+          });
+        }
+      }
+
+      for (let li = 0; li < blockers.length; li++) {
+        const bl = blockers[li];
+        if (bl.stunned) continue;
+        const cx = Math.max(bl.x - bl.w * 0.5, Math.min(bl.x + bl.w * 0.5, b.x));
+        const cy = Math.max(bl.y - bl.h * 0.5, Math.min(bl.y + bl.h * 0.5, b.y));
+        const dx = b.x - cx, dy = b.y - cy;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < b.r * b.r) {
+          if (isSmasher) {
+            bl.stunned = true;
+            b.shatteredSomething = true;
+            run.hitStop = 0.035;
+            triggerShake(4.0, 0.18);
+            sound.playThud(1100, true); sound.haptic(40);
+            spawnParticles(bl.x, bl.y, 20, '#FACC15', 80, 260, 0.5);
+            spawnCallout('SMASHED!', bl.x, bl.y - 24, '#FACC15', 1.05);
+            continue;
+          }
+          const d = Math.sqrt(d2) || 0.001;
+          const nx = dx / d, ny = dy / d;
+          b.x += nx * (b.r - d); b.y += ny * (b.r - d);
+          const vn = b.vx * nx + b.vy * ny;
+          if (vn < 0) {
+            const rest = b.base === 'super' ? 0.94 : 0.72;
+            b.vx -= (1 + rest) * vn * nx; b.vy -= (1 + rest) * vn * ny;
+            b.bounces++;
+            sound.playThud(-vn, false); sound.haptic(18);
+          }
+        }
+      }
+    }
+
+    // Hoops: Rim, Backboard & Rattle-Proof Swept Scoring Gate
+    const rimRest = b.base === 'super' ? 0.9 : (hasPerk('soft_rim') ? Math.max(0.36, 0.58 - perkCount('soft_rim') * 0.1) : 0.58);
+    for (let hi = 0; hi < hoops.length; hi++) {
+      const h = hoops[hi];
+      const ry = h.y + h.flexOffset;
+      const isCapped = (h.shielded && !isGhost) || h.twinLocked;
+
+      if (isCapped && b.state === 'FLYING') {
+        if (b.x > h.rimLeftX && b.x < h.rimRightX && Math.abs(b.y - (ry - 6)) < b.r + 5 && b.vy > 0) {
+          b.y = ry - 6 - b.r - 5;
+          b.vy = -Math.abs(b.vy) * 0.75;
+          sound.playRim(600); sound.haptic(18);
+        }
+      }
+
+      const onRim = (spd) => {
+        if (spd > 60) {
+          b.touchedRim = true;
+          if (b.base === 'heavy') sound.playThud(spd, true);
+          else sound.playRim(spd);
+          sound.haptic(18);
+          if (spd > 240) {
+            h.flexVel += isSmasher ? 95 : 55;
+            triggerShake(isSmasher ? 3.0 : 2.0, 0.12);
+          }
+        }
+      };
+      collideCircle(b, h.rimLeftX, ry, h.rimRadius, rimRest, onRim);
+      collideCircle(b, h.rimRightX, ry, h.rimRadius, rimRest, onRim);
+
+      const closestY = Math.max(h.boardTop, Math.min(h.boardBottom, b.y));
+      const bdx = b.x - h.boardX, bdy = b.y - closestY;
+      const bd2 = bdx * bdx + bdy * bdy;
+      if (bd2 < b.r * b.r && bd2 > 0.00001) {
+        const fromBack = b.x > h.boardX;
+        if (!(isGhost && fromBack)) {
+          const d = Math.sqrt(bd2);
+          const nx = bdx / d, ny = bdy / d;
+          b.x += nx * (b.r - d); b.y += ny * (b.r - d);
+          const vn = b.vx * nx + b.vy * ny;
+          if (vn < 0) {
+            const rest = b.base === 'super' ? 0.94 : 0.68;
+            b.vx -= (1 + rest) * vn * nx; b.vy -= (1 + rest) * vn * ny;
+            b.vy *= 0.92;
+            if (-vn > 55) {
+              b.touchedBoard = true;
+              sound.playThud(-vn, b.base === 'heavy');
+            }
+          }
+        }
+      }
+
+      if (b.state === 'FLYING' && !isCapped) {
+        const rimHalf = h.rimW * 0.5;
+        const entryHalf = rimHalf + 0.175 * b.r;
+        if (Math.abs(b.x - h.x) <= entryHalf && b.y >= ry - b.r * 0.7 && b.y <= ry + 14) {
+          b.enteredRim[hi] = true;
+        }
+        if (b.enteredRim[hi]) {
+          if (Math.abs(b.x - h.x) > rimHalf + b.r * 1.4 || b.y < ry - b.r * 2.2) {
+            b.enteredRim[hi] = false;
+          } else {
+            const netY = ry + 12;
+            if (b.y > prevY && prevY <= netY && b.y >= netY) {
+              const t = (netY - prevY) / (b.y - prevY);
+              const crossX = prevX + (b.x - prevX) * t;
+              if (Math.abs(crossX - h.x) <= rimHalf + b.r * 0.45) {
+                handleBallScored(b, h, callbacks);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    if (b.x + b.r > W && b.vx > 0) {
+      if (b.base === 'super') {
+        b.x = W - b.r; b.vx = -b.vx * 0.95; b.bounces++; sound.playBumper(); sound.haptic(18);
+      } else if (b.x > W + b.r * 2) {
+        b.state = 'DONE';
+      }
+    }
+
+    if (b.y + b.r >= FLOOR_Y) {
+      b.touchedFloor = true;
+      let hitPad = false;
+      for (let pi = 0; pi < bouncePads.length; pi++) {
+        const pad = bouncePads[pi];
+        if (b.x >= pad.x && b.x <= pad.x + pad.w) {
+          hitPad = true;
+          pad.pulse = 1;
+          b.y = FLOOR_Y - b.r;
+          b.floorBounces++;
+          if (b.floorBounces <= 3 && b.flightTime < 2.6) {
+            b.vy = -Math.max(680, Math.abs(b.vy) * 1.04);
+            b.bounces++;
+            sound.playBumper(); sound.haptic(18);
+            spawnParticles(b.x, FLOOR_Y, 10, '#22D3EE', 50, 160, 0.35);
+          } else if (b.state === 'FLYING') {
+            b.state = 'MISSED';
+          }
+          break;
+        }
+      }
+
+      if (!hitPad) {
+        if (b.base === 'super' && b.state === 'FLYING' && b.floorBounces < 3 && b.flightTime < 2.6 && Math.abs(b.vy) > 180) {
+          b.y = FLOOR_Y - b.r;
+          b.vy = -Math.abs(b.vy) * 0.92;
+          b.bounces++; b.floorBounces++;
+          sound.playBumper(); sound.haptic(18);
+        } else {
+          b.y = FLOOR_Y - b.r;
+          b.vy = -Math.abs(b.vy) * 0.42;
+          b.vx *= 0.84;
+          if (b.state === 'FLYING') b.state = 'MISSED';
+        }
+      }
+    }
+
+    if (b.state === 'FLYING') anyActiveFlying = true;
+  }
+
+  const targetZoom = clutchNearRim ? 1.05 : 1.0;
+  run.cameraZoom += (targetZoom - run.cameraZoom) * Math.min(1, dt * 10);
+
+  if (run.phase === 'PLAYING' && !state.readyBall && activeBalls.length > 0 && !anyActiveFlying && state.nextShotTimer <= 0) {
+    if (run.roundScore >= run.targetScore) {
+      state.nextShotTimer = 0.55;
+    } else if (run.shotScoredCount > 0) {
+      state.nextShotTimer = 0.52;
+    } else {
+      run.streak = 0;
+      run.missFlash = 0.24;
+      sound.playMiss();
+      if (callbacks.onHUDUpdate) callbacks.onHUDUpdate();
+      if (run.roundQueue.length === 0) {
+        run.phase = 'GAMEOVER';
+        if (callbacks.onGameOver) callbacks.onGameOver();
+      } else {
+        activeBalls.length = 0;
+        if (callbacks.onSpawnNextBall) callbacks.onSpawnNextBall();
+      }
+    }
+  }
+
+  if (state.nextShotTimer > 0 && run.phase === 'PLAYING') {
+    state.nextShotTimer -= dt;
+    if (state.nextShotTimer <= 0) {
+      if (run.roundScore >= run.targetScore) {
+        if (callbacks.onRoundClear) callbacks.onRoundClear();
+      } else {
+        activeBalls.length = 0;
+        if (run.roundQueue.length === 0) {
+          run.phase = 'GAMEOVER';
+          if (callbacks.onGameOver) callbacks.onGameOver();
+        } else {
+          if (callbacks.onSpawnNextBall) callbacks.onSpawnNextBall();
+        }
+      }
+    }
+  }
+
+  for (let i = 0; i < hoops.length; i++) hoops[i].net.update(dt, GRAVITY, run.windX, activeBalls);
+}
+
+/* =========================================================================
+ * LAUNCH & UNIFIED PHYSICS-STEPPED AIM PREVIEW
+ * ========================================================================= */
+export function getLaunchVelocity(px, py, baseType) {
+  const { GRAVITY } = state.view;
+  const baseScale = Math.sqrt(GRAVITY / 1550) * 7.65;
+  const typeMult = baseType === 'heavy' ? 1.15 : 1.0;
+  const powerMult = hasBoost('power_shot') ? 1.5 : 1.0;
+  const scale = baseScale * typeMult * powerMult;
+  return { vx: px * scale, vy: py * scale };
+}
+
+export function computeAimPreview(origin, vx, vy, ballSpec) {
+  const { FLOOR_Y } = state.view;
+  const sim = {
+    base: ballSpec.base,
+    ench: ballSpec.ench,
+    superEnch: !!ballSpec.superEnch,
+    r: ballSpec.r,
+    x: origin.x, y: origin.y,
+    vx, vy,
+    portalCd: 0, boostCd: 0
+  };
+  const simDt = 1 / 120;
+  const isLong = hasPerk('long_sight');
+  const maxSteps = isLong ? 240 : 150;
+  const pastApexLimit = isLong ? 85 : 20;
+  let apex = null, apexStep = -1, pastApexSteps = 0;
+  const points = [];
+
+  for (let step = 0; step < maxSteps; step++) {
+    const prevVy = sim.vy;
+    integrateBallForces(sim, simDt, true);
+    if (!apex && prevVy <= 0 && sim.vy > 0) {
+      apex = { x: sim.x, y: sim.y, vx: sim.vx, vy: sim.vy };
+      apexStep = step;
+    }
+    if (step % 4 === 0) points.push({ x: sim.x, y: sim.y, step });
+    if (apex) {
+      pastApexSteps++;
+      if (pastApexSteps >= pastApexLimit) break;
+    }
+    if (sim.y > FLOOR_Y) break;
+  }
+
+  if (hasRiskDownside('short_aim') && apexStep > 0) {
+    const cutoff = Math.floor(apexStep * 0.5);
+    const trimmed = [];
+    for (let i = 0; i < points.length; i++) {
+      if (points[i].step <= cutoff) trimmed.push(points[i]);
+    }
+    return { points: trimmed, apex: null };
+  }
+  return { points, apex };
+}
+
+export function launchBall(pullX, pullY, pullDist = Math.hypot(pullX, pullY)) {
+  const run = state.run;
+  const launched = state.readyBall;
+  if (!launched || run.phase !== 'PLAYING') return false;
+
+  const vel = getLaunchVelocity(pullX, pullY, launched.base);
+  state.readyBall = null;
+  run.roundQueue.shift();
+  run.shotIndexInRound++;
+  run.shotScoredCount = 0;
+  run.hasShotOnce = true;
+  run.activePills = [];
+
+  launched.vx = vel.vx;
+  launched.vy = vel.vy;
+  const spinScale = launched.base === 'heavy' ? 0.55 : 1.0;
+  launched.omega = -(vel.vx >= 0 ? 1 : -1) * (4.5 + (pullDist / MAX_PULL_PX) * 5.5) * spinScale;
+  launched.state = 'FLYING';
+  state.activeBalls.length = 0;
+  state.activeBalls.push(launched);
+
+  const isPower = hasBoost('power_shot');
+  sound.playWhoosh(pullDist / MAX_PULL_PX, isPower);
+  if (isPower) {
+    state.pools.shockwaves.push({ x: launched.x, y: launched.y, r: launched.r, maxR: launched.r * 3.5, life: 0.28, maxLife: 0.28, color: '#FB923C' });
+    spawnParticles(launched.x, launched.y, 12, '#FB923C', 50, 170, 0.35);
+  }
+  return true;
+}
+
+export function triggerTapToDrop() {
+  let slammed = false;
+  for (let i = 0; i < state.activeBalls.length; i++) {
+    const b = state.activeBalls[i];
+    if (b.state === 'FLYING' && !b.slamUsed) {
+      b.slamUsed = true;
+      b.vy = Math.max(b.vy + 520, 680);
+      b.vx *= 0.85;
+      state.pools.shockwaves.push({ x: b.x, y: b.y, r: b.r, maxR: b.r * 3.8, life: 0.28, maxLife: 0.28, color: '#38BDF8' });
+      slammed = true;
+    }
+  }
+  if (slammed) {
+    sound.playSlam();
+    sound.haptic(22);
+    triggerShake(2.4, 0.12);
+  }
+  return slammed;
+}

@@ -38,15 +38,28 @@ Prioritized fixes & v3.0 goals from OT R101 playtest:
 - Serve locally via `npx serve .` or `python -m http.server 8000`.
 - Verify UI and physics changes at mobile portrait viewport (`448×997`, `deviceScaleFactor: 2`) before committing.
 
-Tier 0 — Leaf Modules (ZERO imports from other src/* files)
-  ├── src/constants.js   Pure static data (BIOMES, BALLS, UPGRADES, PERKS, BOOSTS, physics tunables)
+## File Structure & Import Rules
+Strictly acyclic 3-tier ES-module DAG (**Tier 0 → Tier 1 → Tier 2**). Horizontal imports within a tier and upward imports are forbidden:
+
+```text
+Root
+├── index.html           Clean PWA markup + <script type="module" src="src/main.js">
+├── styles.css           Layout, HUD, draft cards, route forks & summary overlays
+├── manifest.json        Standalone portrait PWA manifest
+└── icon.svg             App icon (any + maskable)
+
+Tier 0 — Leaf Modules (ZERO imports from other src/* files; audio.js reads/writes state.muted only)
+  ├── src/constants.js   Pure static data (BIOMES, BASE_BALLS, BALL_UPGRADES, PERKS, TEMP_BOOSTS, physics tunables)
   ├── src/state.js       Single mutable runtime state object (shared across modules)
   └── src/audio.js       Web Audio API synth + safe navigator.vibrate() haptics
 
 Tier 1 — Domain Modules (May import ONLY Tier 0; NEVER import each other or main.js)
   ├── src/court.js       Imports: constants, state
   ├── src/physics.js     Imports: constants, state, audio
-  └── src/ui.js          Imports: constants, state, audio
+  └── src/ui.js          Imports: constants, state, audio (calls back via initUI handlers)
 
-Tier 2 — Orchestrator (Imports Tier 0 + Tier 1; wires callbacks & game loop)
+Tier 2 — Orchestrator (Imports Tier 0 + Tier 1; wires callbacks, input & game loop)
   └── src/main.js        Imports: constants, state, audio, court, physics, ui
+```
+
+All future v3.0 tickets must preserve this DAG and keep `src/court.js`, `src/physics.js`, and `src/ui.js` decoupled.
