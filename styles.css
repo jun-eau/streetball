@@ -319,6 +319,12 @@ html, body {
   background: rgba(255, 255, 255, 0.2);
 }
 
+.icon-btn.confirm-restart {
+  border-color: rgba(248, 113, 113, 0.9);
+  background: rgba(153, 27, 27, 0.88);
+  color: #FEE2E2;
+}
+
 .icon-btn svg {
   width: 20px;
   height: 20px;
@@ -741,6 +747,9 @@ html, body {
 .summary-card {
   width: 100%;
   max-width: min(430px, var(--court-w));
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   background: linear-gradient(180deg, rgba(24, 31, 56, 0.98), rgba(13, 18, 34, 0.99));
   border: 1.5px solid rgba(255, 255, 255, 0.16);
   border-radius: 24px;
@@ -884,7 +893,21 @@ html, body {
   display: block;
 }
 
-.primary-btn:active, .overtime-btn:active {
+.secondary-btn {
+  width: 100%;
+  padding: 13px 18px;
+  border: 1.5px solid rgba(250, 204, 21, 0.55);
+  border-radius: 15px;
+  background: rgba(30, 41, 59, 0.82);
+  color: #FEF08A;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.secondary-btn:active, .primary-btn:active, .overtime-btn:active {
   transform: scale(0.97);
 }
 
@@ -955,6 +978,11 @@ html, body {
   .overtime-btn {
     padding: 13px 16px;
     font-size: 15px;
+  }
+
+  .secondary-btn {
+    padding: 11px 16px;
+    font-size: 13px;
   }
 }
 

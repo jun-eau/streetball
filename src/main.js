@@ -19,6 +19,7 @@ import {
   DEAD_ZONE_PX,
   BEST_KEY,
   BEST_SHOT_KEY,
+  MUTED_KEY,
   PARTICLE_POOL_SIZE,
   TRAIL_LEN,
   getTargetForRound,
@@ -89,6 +90,7 @@ state.render.ctx = ctx;
 const run = state.run;
 run.bestScore = parseInt(safeGet(BEST_KEY, '0'), 10) || 0;
 run.bestShotEver = parseInt(safeGet(BEST_SHOT_KEY, '0'), 10) || 0;
+sound.muted = safeGet(MUTED_KEY, '0') === '1';
 
 const { callouts, shockwaves } = state.pools;
 const input = state.input;
@@ -672,6 +674,7 @@ initUI({
   },
   onToggleMute: () => {
     sound.muted = !sound.muted;
+    safeSet(MUTED_KEY, sound.muted ? '1' : '0');
   }
 });
 
@@ -776,7 +779,21 @@ if (window.PointerEvent) {
   canvas.addEventListener('touchend', (e) => { e.preventDefault(); endAim(input.pointerId); }, { passive: false });
   canvas.addEventListener('touchcancel', (e) => { e.preventDefault(); endAim(input.pointerId); }, { passive: false });
 }
-document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+function cancelAim() {
+  input.active = false;
+  input.pointerId = null;
+  input.valid = false;
+  lastTime = 0;
+}
+
+window.addEventListener('blur', cancelAim);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) cancelAim();
+});
+document.addEventListener('touchmove', (e) => {
+  if (e.target && e.target.closest && e.target.closest('.summary-card, #draft-overlay')) return;
+  e.preventDefault();
+}, { passive: false });
 
 /* =========================================================================
  * MAIN 120Hz-CONSISTENT LOOP & BOOTSTRAP

@@ -131,7 +131,7 @@ export const CORE_PERKS = [
 ];
 
 export const RISK_REWARD_PERKS = [
-  { id: 'short_aim',  maxStacks: 1, incompatibleWith: ['long_sight'], name: 'Short Sight',         icon: '🎯', plus: '+ All shots worth x2',   minus: '- Aim line stops halfway' },
+  { id: 'short_aim',  maxStacks: 1, incompatibleWith: ['long_sight'], name: 'Short Sight',         icon: '🎯', plus: '+ All shots worth x2',   minus: '- Shorter aim line (65%)' },
   { id: 'tiny_rim',   maxStacks: 1, incompatibleWith: [],             name: 'Tiny Rim, Big Swish', icon: '💎', plus: '+ Swishes worth x3',     minus: '- Rim is 15% narrower' },
   { id: 'swish_only', maxStacks: 1, incompatibleWith: [],             name: 'Swish or Nothing',    icon: '🩸', plus: '+ Swishes refund ball',  minus: '- Rim-ins score 0' },
   { id: 'wind_run',   maxStacks: 1, incompatibleWith: [],             name: 'Wind Runner',         icon: '🌪️', plus: '+ +2 Balls every round', minus: '- Strong wind always blows' }
@@ -207,5 +207,6 @@ export const MAX_PULL_PX = 105;
 export const DEAD_ZONE_PX = 13;
 export const BEST_KEY = 'ss_gauntlet_v22_best';
 export const BEST_SHOT_KEY = 'ss_gauntlet_best_shot';
+export const MUTED_KEY = 'ss_gauntlet_muted';
 export const PARTICLE_POOL_SIZE = 240;
 export const TRAIL_LEN = 14;

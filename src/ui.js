@@ -5,8 +5,6 @@
  * ========================================================================= */
 import {
   ALL_PERKS,
-  BASE_BALLS,
-  BALL_UPGRADES,
   BIOMES,
   OT_BOSS_COUNTERS,
   PLAYSTYLES,
@@ -20,6 +18,9 @@ let initialized = false;
 let uiHandlers = {};
 let statusTimeout = null;
 let summaryTimeout = null;
+let restartConfirmTimer = null;
+let shareResetTimer = null;
+let lastSummaryVictory = false;
 
 // Cached DOM references (populated in initUI)
 let roundPillEl = null;
@@ -54,7 +55,71 @@ let statBestShotSubEl = null;
 let statPerksEl = null;
 let summaryPerksEl = null;
 let overtimeBtn = null;
+let shareRunBtn = null;
 let runBackBtn = null;
+
+function clearRestartConfirm() {
+  if (restartConfirmTimer) {
+    clearTimeout(restartConfirmTimer);
+    restartConfirmTimer = null;
+  }
+  if (restartBtn) restartBtn.classList.remove('confirm-restart');
+}
+
+function buildShareText() {
+  const run = state.run;
+  const roundLabel = run.overtime ? `OT R${run.roundNum}` : `R${run.roundNum}/10`;
+  const lines = [
+    '🏀 Sunset Streetball: Gauntlet',
+    `${lastSummaryVictory ? '🏆 VICTORY' : '🔥 RUN'} • ${run.totalScore} pts • ${roundLabel} • Best Shot: ${run.bestShot}`
+  ];
+  if (run.playstyles.length > 0) {
+    const psList = run.playstyles.map((ps) => {
+      const def = PLAYSTYLES.find(p => p.id === ps.id);
+      return def ? `${def.icon} ${def.name} L${ps.level}` : `${ps.id} L${ps.level}`;
+    }).join(' · ');
+    lines.push(psList);
+  }
+  lines.push('https://jun-eau.github.io/streetball/');
+  return lines.join('\n');
+}
+
+async function copyTextFallback(text) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (_) {}
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-9999px';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch (_) {
+    return false;
+  }
+}
+
+function flashShareLabel(label) {
+  if (!shareRunBtn) return;
+  if (shareResetTimer) {
+    clearTimeout(shareResetTimer);
+    shareResetTimer = null;
+  }
+  shareRunBtn.textContent = label;
+  shareResetTimer = setTimeout(() => {
+    shareResetTimer = null;
+    if (shareRunBtn) shareRunBtn.textContent = 'SHARE RUN';
+  }, 1800);
+}
 
 function syncMuteIcons() {
   if (!iconSoundOn || !iconSoundOff) return;
@@ -97,6 +162,7 @@ export function initUI(handlers = {}) {
   statPerksEl = document.getElementById('stat-perks');
   summaryPerksEl = document.getElementById('summary-perks');
   overtimeBtn = document.getElementById('overtime-btn');
+  shareRunBtn = document.getElementById('share-run-btn');
   runBackBtn = document.getElementById('run-back-btn');
 
   if (!initialized) {
@@ -112,12 +178,42 @@ export function initUI(handlers = {}) {
     restartBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       sound.unlock();
+      const needsConfirm = state.run.phase === 'PLAYING' && (state.run.roundNum > 1 || state.run.roundScore > 0);
+      if (needsConfirm && !restartConfirmTimer) {
+        restartBtn.classList.add('confirm-restart');
+        showStatusPill('TAP RESTART AGAIN TO RESET', 2200);
+        restartConfirmTimer = setTimeout(() => {
+          clearRestartConfirm();
+        }, 2200);
+        return;
+      }
+      clearRestartConfirm();
       if (uiHandlers.onRestart) uiHandlers.onRestart();
     });
+
+    if (shareRunBtn) {
+      shareRunBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const text = buildShareText();
+        const isCoarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+        if (navigator.share && isCoarse) {
+          try {
+            await navigator.share({ title: 'Sunset Streetball: Gauntlet', text });
+            flashShareLabel('SHARED!');
+            return;
+          } catch (err) {
+            if (err && err.name === 'AbortError') return;
+          }
+        }
+        await copyTextFallback(text);
+        flashShareLabel('COPIED TO CLIPBOARD!');
+      });
+    }
 
     runBackBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       sound.unlock();
+      clearRestartConfirm();
       if (uiHandlers.onRestart) uiHandlers.onRestart();
     });
 
@@ -236,43 +332,6 @@ export function updateHUD() {
   }
 
   syncMuteIcons();
-}
-
-// Standalone canvas rack renderer (court.drawBallsAndEffects renders the rack during the main loop)
-export function renderBallRack(targetCtx = state.render.ctx) {
-  if (!targetCtx) return;
-  const { H, FLOOR_Y } = state.view;
-  const run = state.run;
-  const hasHotRack = run.activeBoosts.some(b => b.id === 'hot_rack' && b.roundsLeft > 0);
-
-  const startX = 24;
-  const rackY = FLOOR_Y + (H - FLOOR_Y) * 0.48;
-  const maxShow = Math.min(run.roundQueue.length, 11);
-  for (let i = 0; i < maxShow; i++) {
-    const spec = run.roundQueue[i];
-    const bDef = BASE_BALLS[spec.base];
-    const r = i === 0 ? 12 : 9.5;
-    const bx = startX + i * 25;
-    const jiggle = spec.base === 'super' ? Math.abs(Math.sin(run.clock * 6 + i)) * 4 : 0;
-
-    if (spec.ench || hasHotRack) {
-      targetCtx.strokeStyle = spec.ench ? BALL_UPGRADES[spec.ench].color : '#FB923C';
-      targetCtx.lineWidth = spec.superEnch ? 3.2 : 2.4;
-      targetCtx.beginPath();
-      targetCtx.arc(bx, rackY - jiggle, r + 3, 0, Math.PI * 2);
-      targetCtx.stroke();
-    }
-
-    targetCtx.fillStyle = bDef.color;
-    targetCtx.beginPath();
-    targetCtx.arc(bx, rackY - jiggle, r, 0, Math.PI * 2);
-    targetCtx.fill();
-    if (i === 0) {
-      targetCtx.strokeStyle = '#FFFFFF';
-      targetCtx.lineWidth = 2;
-      targetCtx.stroke();
-    }
-  }
 }
 
 function showSwapPlaystylePanel(kicker, newOffer, onSwap, onCancel) {
@@ -427,6 +486,13 @@ export function showRouteForkOverlay(kicker, title, forks, nextRound) {
 
 export function showSummaryOverlay(victory) {
   if (!gameoverOverlay) return;
+  clearRestartConfirm();
+  lastSummaryVictory = !!victory;
+  if (shareResetTimer) {
+    clearTimeout(shareResetTimer);
+    shareResetTimer = null;
+  }
+  if (shareRunBtn) shareRunBtn.textContent = 'SHARE RUN';
   const run = state.run;
 
   summaryKickerEl.textContent = victory ? 'GAUNTLET CONQUERED!' : 'OUT OF BALLS';
@@ -473,6 +539,7 @@ export function showSummaryOverlay(victory) {
 }
 
 export function hideOverlays() {
+  clearRestartConfirm();
   if (summaryTimeout) {
     clearTimeout(summaryTimeout);
     summaryTimeout = null;
