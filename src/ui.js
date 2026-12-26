@@ -19,6 +19,7 @@ import {
 } from './constants.js';
 import { state, isOnFire, isSuperBall, getPlaystyleLevel, hasRiskDownside, getMaxPlaystyleSlots, getTargetModifierMult } from './state.js';
 import { sound } from './audio.js';
+import { downloadLogs } from './logger.js';
 
 let initialized = false;
 let uiHandlers = {};
@@ -28,6 +29,10 @@ let summaryTimeout = null;
 let restartConfirmTimer = null;
 let shareResetTimer = null;
 let lastSummaryVictory = false;
+let logToastEl = null;
+let logToastTimer = null;
+let keyBuffer = '';
+let tapTracker = { target: null, count: 0, lastAt: 0 };
 
 // Cached DOM references (populated in initUI)
 let roundPillEl = null;
@@ -175,6 +180,48 @@ function syncMuteIcons() {
   iconSoundOff.style.display = sound.muted ? 'block' : 'none';
 }
 
+function triggerLogExport() {
+  const json = downloadLogs();
+  if (!logToastEl && typeof document !== 'undefined') {
+    logToastEl = document.createElement('div');
+    logToastEl.className = 'log-export-toast';
+    logToastEl.setAttribute('role', 'status');
+    logToastEl.innerHTML = `<span class="log-export-msg">📋 RUN LOGS SAVED</span><button type="button" class="log-export-copy-btn">COPY JSON</button>`;
+    document.body.appendChild(logToastEl);
+  }
+  if (!logToastEl) return;
+  const copyBtn = logToastEl.querySelector('.log-export-copy-btn');
+  if (copyBtn) {
+    copyBtn.textContent = 'COPY JSON';
+    copyBtn.onclick = async (e) => {
+      e.stopPropagation();
+      await copyTextFallback(json);
+      copyBtn.textContent = 'COPIED!';
+    };
+  }
+  logToastEl.classList.add('visible');
+  if (logToastTimer) clearTimeout(logToastTimer);
+  logToastTimer = setTimeout(() => {
+    logToastTimer = null;
+    if (logToastEl) logToastEl.classList.remove('visible');
+  }, 4500);
+}
+
+function handleSecretTap(key) {
+  const now = Date.now();
+  if (tapTracker.target === key && now - tapTracker.lastAt < 600) {
+    tapTracker.count++;
+  } else {
+    tapTracker.target = key;
+    tapTracker.count = 1;
+  }
+  tapTracker.lastAt = now;
+  if (tapTracker.count >= 5) {
+    tapTracker.count = 0;
+    triggerLogExport();
+  }
+}
+
 export function initUI(handlers = {}) {
   uiHandlers = handlers || {};
 
@@ -232,6 +279,31 @@ export function initUI(handlers = {}) {
     };
     if (playstylesRowEl) playstylesRowEl.addEventListener('click', handleOpenBuild);
     if (perksRowEl) perksRowEl.addEventListener('click', handleOpenBuild);
+
+    if (roundPillEl) {
+      roundPillEl.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleSecretTap('round-pill');
+      });
+    }
+    const buildTitleEl = buildOverlay ? buildOverlay.querySelector('.build-title') : null;
+    if (buildTitleEl) {
+      buildTitleEl.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleSecretTap('build-title');
+      });
+    }
+    window.addEventListener('keydown', (e) => {
+      const ae = document.activeElement;
+      if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) return;
+      if (e.key && e.key.length === 1) {
+        keyBuffer = (keyBuffer + e.key.toLowerCase()).slice(-4);
+        if (keyBuffer === 'logs') {
+          keyBuffer = '';
+          triggerLogExport();
+        }
+      }
+    });
 
     if (buildCloseBtn) {
       buildCloseBtn.addEventListener('click', (e) => {

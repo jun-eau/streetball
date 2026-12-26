@@ -17,6 +17,7 @@ import {
 } from './constants.js';
 import { state, getPlaystyleLevel, hasPlaystyle, isOnFire, hasBossCounter, isSuperBall, hasRiskReward, hasRiskDownside } from './state.js';
 import { sound } from './audio.js';
+import { logShot } from './logger.js';
 
 function perkCount(id) { return state.run.perks[id] || 0; }
 function hasPerk(id) { return perkCount(id) > 0; }
@@ -495,6 +496,19 @@ function handleBallScored(ball, hoop, callbacks) {
   if ((hasRiskDownside('swish_only') || hasBossCounter('swish_only')) && !isSwish) {
     run.pureStreak = 0;
     run.makeStreak = 0;
+    logShot({
+      ball: ball.base,
+      isSuper: isSuperBall(ball.base),
+      result: 'RIM_IN_ZERO',
+      basePts: 0,
+      totalMult: 0,
+      finalPts: 0,
+      bounces: ball.bounces,
+      floorBounces: ball.floorBounces,
+      ringsPassed: 0,
+      phasedCount: 0,
+      tags: ['RIM-IN: 0 PTS']
+    });
     sound.playRim(500);
     spawnCallout('RIM-IN: 0 PTS', hoop.x - 12, hoop.y - 28, '#FCA5A5', 1.0);
     return;
@@ -729,6 +743,20 @@ function handleBallScored(ball, hoop, callbacks) {
   } else {
     spawnParticles(hoop.x, hoop.y + 14, 14, isSwish ? '#FFB84D' : '#FFFFFF', 45, 180, 0.5);
   }
+
+  logShot({
+    ball: ball.base,
+    isSuper: isSuperBall(ball.base),
+    result: isSwish ? 'SWISH' : 'RIM_IN',
+    basePts: base,
+    totalMult: +mult.toFixed(2),
+    finalPts,
+    bounces: ball.bounces,
+    floorBounces: ball.floorBounces,
+    ringsPassed: ball.ringsPassed || 0,
+    phasedCount: ball.phasedCount || 0,
+    tags: tags.map(t => t.text)
+  });
 
   if (callbacks.onHUDUpdate) callbacks.onHUDUpdate();
 }
@@ -1332,6 +1360,19 @@ export function stepPhysics(dt, callbacks = {}) {
       run.pureStreak = 0;
       run.makeStreak = 0;
       run.missFlash = 0.24;
+      logShot({
+        ball: activeBalls[0]?.base || 'unknown',
+        isSuper: isSuperBall(activeBalls[0]?.base),
+        result: 'MISS',
+        basePts: 0,
+        totalMult: 0,
+        finalPts: 0,
+        bounces: activeBalls[0]?.bounces || 0,
+        floorBounces: activeBalls[0]?.floorBounces || 0,
+        ringsPassed: 0,
+        phasedCount: 0,
+        tags: []
+      });
       sound.playMiss();
       if (callbacks.onHUDUpdate) callbacks.onHUDUpdate();
       if (run.roundQueue.length === 0) {

@@ -69,6 +69,7 @@ All physics, court layout, and pointer input operate inside a fixed **`450×800`
   - Z-index layering: `#court-toast (15) < #draft-overlay (20) < #hud (25) < #gameover-overlay (30) < #build-overlay (40)`; lightened `#draft-overlay` top gradient; 2-tap `#restart-btn` guard across `PLAYING` and `DRAFT`.
   - Floor-apron loaded-ball pill (`x = 14, y = FLOOR_Y + 10`, dims to `0.24` alpha on drag) above `rackY = FLOOR_Y + 52`.
   - Corner-badge draft icons (`.draft-icon-badge` / `.fork-icon-badge`), Playstyle upgrade delta (`Now (LV.X)`), comma-formatted scores (`fmtNum`), `NEW!` badges on both Best Run & Best Shot, `#summary-rack` colored dots, and 1-tap `SHARE RUN` recap.
+  - **Run Telemetry Logger & Secret Export (`src/logger.js`):** Discrete-event logging of runs (current + last 5 completed in `localStorage` under `'streetball_run_logs_v1'`, zero per-frame overhead). Secret export via typing `logs` on desktop or 5 rapid taps on `#round-pill` / `YOUR BUILD` title triggers `.json` download + `.log-export-toast` with 1-tap `COPY JSON`.
 - **UX & Copy Rules:** Plain-English, 2-second readability on every card; bold icon, 2–3 word title, and concise line (Risk & Reward cards split explicitly into green `+` and red `-`).
 
 ## Verification Workflow
@@ -98,15 +99,16 @@ Root
 Tier 0 — Leaf Modules (ZERO imports from other src/* files; audio.js reads/writes state.muted only)
   ├── src/constants.js   Pure static data (BIOMES, PLAYSTYLES, BASE_BALLS, SPECIAL_BALL_IDS, PERKS, TEMP_BOOSTS, GAUNTLET_ROUNDS, GAUNTLET_TARGETS, getCourtPosition, isOvertimeBossRound, getTargetForRound, OT_BOSS_COUNTERS, physics tunables)
   ├── src/state.js       Single mutable runtime state object + getPlaystyleLevel, hasPlaystyle, isOnFire, hasBossCounter, isSuperBall, hasRiskReward, hasRiskDownside, getMaxPlaystyleSlots, getTargetModifierMult
-  └── src/audio.js       Web Audio API synth (including playReroll) + safe navigator.vibrate() haptics
+  ├── src/audio.js       Web Audio API synth (including playReroll) + safe navigator.vibrate() haptics
+  └── src/logger.js      Discrete-event Run Telemetry Logger & JSON export (ZERO project imports)
 
 Tier 1 — Domain Modules (May import ONLY Tier 0; NEVER import each other or main.js)
   ├── src/court.js       Imports: constants, state
-  ├── src/physics.js     Imports: constants, state, audio
-  └── src/ui.js          Imports: constants, state, audio (calls back via initUI handlers)
+  ├── src/physics.js     Imports: constants, state, audio, logger
+  └── src/ui.js          Imports: constants, state, audio, logger (calls back via initUI handlers)
 
 Tier 2 — Orchestrator (Imports Tier 0 + Tier 1; wires callbacks, input, organic draft RNG & game loop)
-  └── src/main.js        Imports: constants, state, audio, court, physics, ui
+  └── src/main.js        Imports: constants, state, audio, logger, court, physics, ui
 ```
 
 All future tickets must preserve this DAG and keep `src/court.js`, `src/physics.js`, and `src/ui.js` decoupled.

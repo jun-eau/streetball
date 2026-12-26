@@ -13,6 +13,7 @@ import {
   TEMP_BOOSTS,
   OVERTIME_TWISTS,
   OT_BOSS_COUNTERS,
+  GAUNTLET_ROUNDS,
   WORLD_W,
   WORLD_H,
   RAINMAKER_Y,
@@ -30,6 +31,16 @@ import {
 } from './constants.js';
 import { state, getPlaystyleLevel, hasPlaystyle, isSuperBall, hasRiskReward, hasRiskDownside, getMaxPlaystyleSlots, getTargetModifierMult } from './state.js';
 import { sound } from './audio.js';
+import {
+  logRunStart,
+  logRoundStart,
+  logDraftOffered,
+  logDraftPicked,
+  logForkOffered,
+  logForkPicked,
+  logRoundEnd,
+  logRunEnd
+} from './logger.js';
 import {
   initBiomeDeck,
   drawBiomeFromBag,
@@ -204,7 +215,9 @@ function startNewRun() {
   callouts.length = 0;
   shockwaves.length = 0;
   hideOverlays();
+  logRunStart(getBuildSnapshot());
   setupRound(false, true);
+  recordCurrentRoundStart(0);
 }
 
 /* =========================================================================
@@ -744,8 +757,18 @@ function triggerRoundClear() {
   tickBoostsAndCooldowns();
   updateHUD();
 
-  if (run.roundNum === 15 && !run.overtime) {
+  logRoundEnd({
+    endScore: run.roundScore,
+    ballsLeft: leftovers,
+    cleared: true,
+    carryoverOut: run.carryoverPts,
+    totalScore: run.totalScore,
+    bestShot: run.bestShot
+  }, getBuildSnapshot());
+
+  if (run.roundNum === GAUNTLET_ROUNDS && !run.overtime) {
     run.phase = 'VICTORY';
+    logRunEnd('R15_CLEAR', run.totalScore, run.bestShot, getBuildSnapshot());
     showSummaryOverlay(true);
     return;
   }
@@ -763,6 +786,7 @@ function triggerRoundClear() {
     run.draftRerolled = false;
     const hand = rollDraftHand(new Set(), false);
     run.currentDraftSawPlaystyle = hand.some(o => o.kind === 'playstyle');
+    logDraftOffered(hand, false);
     showDraftOverlay(kicker, 'PICK 1 UPGRADE', hand, nextRound);
   } else {
     const bIdx1 = drawBiomeFromBag(-1);
@@ -783,7 +807,14 @@ function triggerRoundClear() {
       targetMult: 1.20,
       reward: generateHighStakesReward()
     };
-    showRouteForkOverlay(kicker, 'NEXT COURT', [standardFork, highStakesFork], nextRound);
+    lastOfferedForks = [standardFork, highStakesFork];
+    logForkOffered(lastOfferedForks.map(f => ({
+      isHighStakes: f.tier === 'high',
+      biome: BIOMES[f.biomeIdx]?.name || `Biome ${f.biomeIdx}`,
+      toys: f.toys,
+      rewardName: f.reward?.name || ''
+    })));
+    showRouteForkOverlay(kicker, 'NEXT COURT', lastOfferedForks, nextRound);
   }
 }
 
@@ -850,7 +881,9 @@ function advanceToNextRound(nextRound, nextBiomeIdx, nextCourtToys, nextTargetMu
       run.activeToys = toys;
     }
   }
+  const startCarryover = run.carryoverPts;
   setupRound(false, isNewCourt);
+  recordCurrentRoundStart(startCarryover);
 }
 
 /* =========================================================================
@@ -859,6 +892,7 @@ function advanceToNextRound(nextRound, nextBiomeIdx, nextCourtToys, nextTargetMu
 initUI({
   onPickDraft: (offer, nextRound) => {
     run.draftsSincePlaystyle = run.currentDraftSawPlaystyle ? 0 : run.draftsSincePlaystyle + 1;
+    logDraftPicked(offer);
     offer.apply();
     advanceToNextRound(nextRound, run.biomeIdx, null);
   },
@@ -870,30 +904,36 @@ initUI({
     const discardKeys = new Set(oldOffers.map(o => o.offerKey).filter(Boolean));
     const freshHand = rollDraftHand(discardKeys, true);
     run.currentDraftSawPlaystyle = run.currentDraftSawPlaystyle || freshHand.some(o => o.kind === 'playstyle');
+    logDraftOffered(freshHand, true);
     showDraftOverlay(kicker, title, freshHand, nextRound);
   },
   onSwapPlaystyle: (slotIdx, offer, nextRound) => {
     run.draftsSincePlaystyle = run.currentDraftSawPlaystyle ? 0 : run.draftsSincePlaystyle + 1;
+    logDraftPicked(offer);
     run.playstyles[slotIdx] = { id: offer.playstyleId, level: offer.startLevel || (run.overtime ? 2 : 1) };
     advanceToNextRound(nextRound, run.biomeIdx, null);
   },
   onSwapBall: (oldBallId, offer, nextRound) => {
     run.draftsSincePlaystyle = run.currentDraftSawPlaystyle ? 0 : run.draftsSincePlaystyle + 1;
+    logDraftPicked(offer);
     const idx = run.persistentRack.indexOf(oldBallId);
     if (idx !== -1) run.persistentRack[idx] = offer.ballId;
     advanceToNextRound(nextRound, run.biomeIdx, null);
   },
   onPickRoute: (fork, nextRound) => {
+    logForkPicked(lastOfferedForks.indexOf(fork));
     fork.reward.apply();
     if (!run.biomeBag.includes(fork.otherBiomeIdx)) run.biomeBag.push(fork.otherBiomeIdx);
     advanceToNextRound(nextRound, fork.biomeIdx, fork.toys, fork.targetMult || 1, fork.tier === 'high');
   },
   onSwapRoute: (slotIdx, fork, nextRound) => {
+    logForkPicked(lastOfferedForks.indexOf(fork));
     run.playstyles[slotIdx] = { id: fork.reward.playstyleId, level: fork.reward.startLevel || (run.overtime ? 2 : 1) };
     if (!run.biomeBag.includes(fork.otherBiomeIdx)) run.biomeBag.push(fork.otherBiomeIdx);
     advanceToNextRound(nextRound, fork.biomeIdx, fork.toys, fork.targetMult || 1, fork.tier === 'high');
   },
   onSwapBallRoute: (oldBallId, fork, nextRound) => {
+    logForkPicked(lastOfferedForks.indexOf(fork));
     const idx = run.persistentRack.indexOf(oldBallId);
     if (idx !== -1) run.persistentRack[idx] = fork.reward.ballId;
     if (!run.biomeBag.includes(fork.otherBiomeIdx)) run.biomeBag.push(fork.otherBiomeIdx);
@@ -930,7 +970,20 @@ const physicsCallbacks = {
   onSaveBest: (best) => safeSet(BEST_KEY, best),
   onSaveBestShot: (bestShot) => safeSet(BEST_SHOT_KEY, bestShot),
   onRoundClear: () => triggerRoundClear(),
-  onGameOver: () => showSummaryOverlay(false),
+  onGameOver: () => {
+    const outcome = run.overtime ? `OT_R${run.roundNum}_GAMEOVER` : `GAMEOVER_R${run.roundNum}`;
+    const snap = getBuildSnapshot();
+    logRoundEnd({
+      endScore: run.roundScore,
+      ballsLeft: run.roundQueue.length,
+      cleared: false,
+      carryoverOut: 0,
+      totalScore: run.totalScore,
+      bestShot: run.bestShot
+    }, snap);
+    logRunEnd(outcome, run.totalScore, run.bestShot, snap);
+    showSummaryOverlay(false);
+  },
   onSpawnNextBall: () => pickBallSpawn(isBallSpotSolvable)
 };
 
@@ -1043,6 +1096,35 @@ document.addEventListener('touchmove', (e) => {
  * MAIN 120Hz-CONSISTENT LOOP & BOOTSTRAP
  * ========================================================================= */
 let lastTime = 0, accumulator = 0, trailTimer = 0;
+let lastOfferedForks = [];
+
+function getBuildSnapshot() {
+  return {
+    playstyles: run.playstyles.map(p => ({ id: p.id, level: p.level })),
+    perks: { ...run.perks },
+    riskRewards: Object.keys(run.riskRewards),
+    riskDownsides: Object.keys(run.riskDownsides),
+    cleansedRisks: Object.keys(run.cleansedRisks),
+    rack: [...run.persistentRack],
+    superBalls: Object.keys(run.superBalls)
+  };
+}
+
+function recordCurrentRoundStart(startCarryover) {
+  logRoundStart({
+    roundNum: run.roundNum,
+    biome: BIOMES[run.biomeIdx]?.name || `Biome ${run.biomeIdx}`,
+    targetScore: run.targetScore,
+    targetMult: +getTargetModifierMult(true).toFixed(2),
+    isHighStakes: !!run.courtIsHighStakes,
+    toys: [...run.activeToys],
+    bossType: run.bossType || null,
+    bossCounter: run.bossCounter || null,
+    otTwists: [...run.otTwists],
+    startCarryover,
+    startBalls: run.roundQueue.length
+  });
+}
 
 function loop(ts) {
   if (!syncViewportSize(false)) {
