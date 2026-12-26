@@ -7,6 +7,13 @@ import {
   BALL_UPGRADES,
   BIOMES,
   TOY_META,
+  WORLD_W,
+  WORLD_H,
+  BALL_R,
+  FLOOR_Y,
+  CEILING_Y,
+  RAINMAKER_Y,
+  GRAVITY,
   PARTICLE_POOL_SIZE,
   TRAIL_LEN
 } from './constants.js';
@@ -187,19 +194,18 @@ export function drawBiomeFromBag(excludeIdx = -1) {
 }
 
 export function initScenery() {
-  const { W, H, FLOOR_Y } = state.view;
   const { stars, buildings, rainDrops, snowFlakes, embers, windRibbons, crowd } = state.scenery;
 
   stars.length = 0;
   for (let i = 0; i < 60; i++) {
-    stars.push({ x: Math.random() * W, y: Math.random() * (H * 0.58), r: Math.random() * 1.4 + 0.4, a: Math.random() * 0.65 + 0.25, p: Math.random() * 6.28 });
+    stars.push({ x: Math.random() * WORLD_W, y: Math.random() * (WORLD_H * 0.58), r: Math.random() * 1.4 + 0.4, a: Math.random() * 0.65 + 0.25, p: Math.random() * 6.28 });
   }
 
   buildings.length = 0;
   let bx = -10;
-  while (bx < W + 20) {
+  while (bx < WORLD_W + 20) {
     const bw = 28 + Math.random() * 44;
-    const bh = 68 + Math.random() * (H * 0.19);
+    const bh = 68 + Math.random() * (WORLD_H * 0.19);
     const wins = [];
     const cols = Math.floor(bw / 10), rows = Math.floor(bh / 14);
     for (let r = 1; r < rows; r++) {
@@ -213,43 +219,44 @@ export function initScenery() {
 
   rainDrops.length = 0;
   for (let i = 0; i < 44; i++) {
-    rainDrops.push({ x: Math.random() * W, y: Math.random() * FLOOR_Y, len: 14 + Math.random() * 16, spd: 560 + Math.random() * 240 });
+    rainDrops.push({ x: Math.random() * WORLD_W, y: Math.random() * FLOOR_Y, len: 14 + Math.random() * 16, spd: 560 + Math.random() * 240 });
   }
 
   snowFlakes.length = 0;
   for (let i = 0; i < 46; i++) {
-    snowFlakes.push({ x: Math.random() * W, y: Math.random() * FLOOR_Y, r: 1.4 + Math.random() * 2.2, spd: 34 + Math.random() * 38, phase: Math.random() * 6.28 });
+    snowFlakes.push({ x: Math.random() * WORLD_W, y: Math.random() * FLOOR_Y, r: 1.4 + Math.random() * 2.2, spd: 34 + Math.random() * 38, phase: Math.random() * 6.28 });
   }
 
   embers.length = 0;
   for (let i = 0; i < 34; i++) {
-    embers.push({ x: Math.random() * W, y: FLOOR_Y - Math.random() * (FLOOR_Y * 0.6), r: 1.5 + Math.random() * 2, spd: 42 + Math.random() * 55, phase: Math.random() * 6.28 });
+    embers.push({ x: Math.random() * WORLD_W, y: FLOOR_Y - Math.random() * (FLOOR_Y * 0.6), r: 1.5 + Math.random() * 2, spd: 42 + Math.random() * 55, phase: Math.random() * 6.28 });
   }
 
   windRibbons.length = 0;
   for (let i = 0; i < 8; i++) {
-    windRibbons.push({ x: Math.random() * W, y: 120 + Math.random() * (FLOOR_Y - 220), len: 52 + Math.random() * 58, phase: Math.random() * 6.28 });
+    windRibbons.push({ x: Math.random() * WORLD_W, y: 120 + Math.random() * (FLOOR_Y - 220), len: 52 + Math.random() * 58, phase: Math.random() * 6.28 });
   }
 
   crowd.length = 0;
-  const count = Math.max(10, Math.floor(W / 32));
+  const count = Math.max(10, Math.floor(WORLD_W / 32));
   for (let i = 0; i < count; i++) {
-    crowd.push({ x: (i + 0.5) * (W / count) + (Math.random() * 8 - 4), r: 7 + Math.random() * 3, phase: Math.random() * 6.28 });
+    crowd.push({ x: (i + 0.5) * (WORLD_W / count) + (Math.random() * 8 - 4), r: 7 + Math.random() * 3, phase: Math.random() * 6.28 });
   }
 }
 
 // Pre-renders static biome art onto state.render.bgCanvas ONCE per round/resize
 export function bakeBackground(biomeIdx = state.run.biomeIdx) {
-  const { W, H, DPR, FLOOR_Y, RAINMAKER_Y } = state.view;
   const { bgCanvas, bgCtx } = state.render;
-  if (!bgCanvas || !bgCtx || W <= 0 || H <= 0) return;
+  if (!bgCanvas || !bgCtx) return;
 
+  const { scale, dpr } = state.view;
+  const bgScale = Math.max(1, Math.min((scale || 1) * (dpr || 1), 2.5));
   const { buildings } = state.scenery;
   const b = BIOMES[biomeIdx];
 
-  bgCanvas.width = Math.round(W * DPR);
-  bgCanvas.height = Math.round(H * DPR);
-  bgCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  bgCanvas.width = Math.round(WORLD_W * bgScale);
+  bgCanvas.height = Math.round(WORLD_H * bgScale);
+  bgCtx.setTransform(bgScale, 0, 0, bgScale, 0, 0);
 
   const sky = bgCtx.createLinearGradient(0, 0, 0, FLOOR_Y);
   sky.addColorStop(0, b.sky[0]);
@@ -257,14 +264,14 @@ export function bakeBackground(biomeIdx = state.run.biomeIdx) {
   sky.addColorStop(0.78, b.sky[2]);
   sky.addColorStop(1, b.sky[3]);
   bgCtx.fillStyle = sky;
-  bgCtx.fillRect(0, 0, W, FLOOR_Y);
+  bgCtx.fillRect(0, 0, WORLD_W, FLOOR_Y);
 
   if (biomeIdx === 0) {
-    const sunGlow = bgCtx.createRadialGradient(W * 0.3, FLOOR_Y - 20, 10, W * 0.3, FLOOR_Y - 20, W * 0.7);
+    const sunGlow = bgCtx.createRadialGradient(WORLD_W * 0.3, FLOOR_Y - 20, 10, WORLD_W * 0.3, FLOOR_Y - 20, WORLD_W * 0.7);
     sunGlow.addColorStop(0, 'rgba(255, 165, 85, 0.34)');
     sunGlow.addColorStop(1, 'rgba(255, 165, 85, 0)');
     bgCtx.fillStyle = sunGlow;
-    bgCtx.fillRect(0, FLOOR_Y - W * 0.72, W, W * 0.72);
+    bgCtx.fillRect(0, FLOOR_Y - WORLD_W * 0.72, WORLD_W, WORLD_W * 0.72);
 
     bgCtx.fillStyle = '#111426';
     for (let i = 0; i < buildings.length; i++) {
@@ -277,58 +284,58 @@ export function bakeBackground(biomeIdx = state.run.biomeIdx) {
       }
       bgCtx.fillStyle = '#111426';
     }
-    [W * 0.14, W * 0.56].forEach((lx) => {
+    [WORLD_W * 0.14, WORLD_W * 0.56].forEach((lx) => {
       bgCtx.strokeStyle = '#1E2438'; bgCtx.lineWidth = 4;
       bgCtx.beginPath(); bgCtx.moveTo(lx, FLOOR_Y); bgCtx.lineTo(lx, FLOOR_Y - 118); bgCtx.lineTo(lx + 16, FLOOR_Y - 124); bgCtx.stroke();
       const halo = bgCtx.createRadialGradient(lx + 16, FLOOR_Y - 120, 2, lx + 16, FLOOR_Y - 120, 40);
       halo.addColorStop(0, 'rgba(255,225,150,0.52)'); halo.addColorStop(1, 'rgba(255,180,80,0)');
       bgCtx.fillStyle = halo; bgCtx.beginPath(); bgCtx.arc(lx + 16, FLOOR_Y - 120, 40, 0, Math.PI * 2); bgCtx.fill();
     });
-    const fh = Math.min(66, H * 0.08), fTop = FLOOR_Y - fh;
+    const fh = Math.min(66, WORLD_H * 0.08), fTop = FLOOR_Y - fh;
     bgCtx.strokeStyle = 'rgba(255,255,255,0.11)'; bgCtx.lineWidth = 1;
     bgCtx.beginPath();
-    for (let x = -fh; x < W + fh; x += 14) {
+    for (let x = -fh; x < WORLD_W + fh; x += 14) {
       bgCtx.moveTo(x, FLOOR_Y); bgCtx.lineTo(x + fh, fTop);
       bgCtx.moveTo(x + fh, FLOOR_Y); bgCtx.lineTo(x, fTop);
     }
     bgCtx.stroke();
     bgCtx.strokeStyle = 'rgba(255,255,255,0.2)'; bgCtx.lineWidth = 2;
-    bgCtx.beginPath(); bgCtx.moveTo(0, fTop); bgCtx.lineTo(W, fTop); bgCtx.stroke();
+    bgCtx.beginPath(); bgCtx.moveTo(0, fTop); bgCtx.lineTo(WORLD_W, fTop); bgCtx.stroke();
 
   } else if (biomeIdx === 1) {
     const horY = FLOOR_Y - 128;
     const ng = bgCtx.createLinearGradient(0, horY - 40, 0, FLOOR_Y);
     ng.addColorStop(0, 'rgba(217,70,239,0)'); ng.addColorStop(0.4, 'rgba(217,70,239,0.24)'); ng.addColorStop(1, 'rgba(34,211,238,0.14)');
-    bgCtx.fillStyle = ng; bgCtx.fillRect(0, horY - 40, W, FLOOR_Y - horY + 40);
+    bgCtx.fillStyle = ng; bgCtx.fillRect(0, horY - 40, WORLD_W, FLOOR_Y - horY + 40);
     bgCtx.strokeStyle = 'rgba(217,70,239,0.34)'; bgCtx.lineWidth = 1.2;
     for (let i = 0; i <= 7; i++) {
       const t = (i / 7) * (i / 7), y = horY + t * (FLOOR_Y - horY);
-      bgCtx.beginPath(); bgCtx.moveTo(0, y); bgCtx.lineTo(W, y); bgCtx.stroke();
+      bgCtx.beginPath(); bgCtx.moveTo(0, y); bgCtx.lineTo(WORLD_W, y); bgCtx.stroke();
     }
     bgCtx.strokeStyle = 'rgba(34,211,238,0.24)';
     for (let i = -6; i <= 6; i++) {
-      bgCtx.beginPath(); bgCtx.moveTo(W * 0.5 + i * 24, horY); bgCtx.lineTo(W * 0.5 + i * 115, FLOOR_Y); bgCtx.stroke();
+      bgCtx.beginPath(); bgCtx.moveTo(WORLD_W * 0.5 + i * 24, horY); bgCtx.lineTo(WORLD_W * 0.5 + i * 115, FLOOR_Y); bgCtx.stroke();
     }
-    const wtX = W * 0.14, wtY = FLOOR_Y - 112;
+    const wtX = WORLD_W * 0.14, wtY = FLOOR_Y - 112;
     bgCtx.fillStyle = '#090717'; bgCtx.strokeStyle = 'rgba(34,211,238,0.3)'; bgCtx.lineWidth = 1.5;
     bgCtx.fillRect(wtX - 20, wtY - 40, 40, 40); bgCtx.strokeRect(wtX - 20, wtY - 40, 40, 40);
     bgCtx.beginPath(); bgCtx.moveTo(wtX - 24, wtY - 40); bgCtx.lineTo(wtX, wtY - 62); bgCtx.lineTo(wtX + 24, wtY - 40); bgCtx.closePath(); bgCtx.fill(); bgCtx.stroke();
     bgCtx.beginPath(); bgCtx.moveTo(wtX - 15, wtY); bgCtx.lineTo(wtX - 22, FLOOR_Y); bgCtx.moveTo(wtX + 15, wtY); bgCtx.lineTo(wtX + 22, FLOOR_Y); bgCtx.stroke();
 
   } else if (biomeIdx === 2) {
-    const sunX = W * 0.34, sunY = FLOOR_Y - 42, sunR = Math.min(80, W * 0.18);
+    const sunX = WORLD_W * 0.34, sunY = FLOOR_Y - 42, sunR = Math.min(80, WORLD_W * 0.18);
     const sh = bgCtx.createRadialGradient(sunX, sunY, sunR * 0.4, sunX, sunY, sunR * 2.3);
     sh.addColorStop(0, 'rgba(255,215,110,0.55)'); sh.addColorStop(0.5, 'rgba(245,140,60,0.22)'); sh.addColorStop(1, 'rgba(245,140,60,0)');
     bgCtx.fillStyle = sh; bgCtx.beginPath(); bgCtx.arc(sunX, sunY, sunR * 2.3, 0, Math.PI * 2); bgCtx.fill();
     bgCtx.fillStyle = '#FDE047'; bgCtx.beginPath(); bgCtx.arc(sunX, sunY, sunR, Math.PI, 0); bgCtx.fill();
-    bgCtx.fillStyle = '#2B1B14'; bgCtx.fillRect(0, FLOOR_Y - 36, W, 6); bgCtx.fillRect(0, FLOOR_Y - 20, W, 4);
-    for (let px = 18; px < W; px += 64) bgCtx.fillRect(px, FLOOR_Y - 42, 10, 42);
+    bgCtx.fillStyle = '#2B1B14'; bgCtx.fillRect(0, FLOOR_Y - 36, WORLD_W, 6); bgCtx.fillRect(0, FLOOR_Y - 20, WORLD_W, 4);
+    for (let px = 18; px < WORLD_W; px += 64) bgCtx.fillRect(px, FLOOR_Y - 42, 10, 42);
 
   } else if (biomeIdx === 3) {
     bgCtx.strokeStyle = 'rgba(255,255,255,0.045)'; bgCtx.lineWidth = 1;
-    for (let y = 100; y < FLOOR_Y; y += 22) { bgCtx.beginPath(); bgCtx.moveTo(0, y); bgCtx.lineTo(W, y); bgCtx.stroke(); }
-    for (let x = 0; x < W; x += 44) { bgCtx.beginPath(); bgCtx.moveTo(x, 100); bgCtx.lineTo(x, FLOOR_Y); bgCtx.stroke(); }
-    [W * 0.24, W * 0.68].forEach((lx) => {
+    for (let y = 100; y < FLOOR_Y; y += 22) { bgCtx.beginPath(); bgCtx.moveTo(0, y); bgCtx.lineTo(WORLD_W, y); bgCtx.stroke(); }
+    for (let x = 0; x < WORLD_W; x += 44) { bgCtx.beginPath(); bgCtx.moveTo(x, 100); bgCtx.lineTo(x, FLOOR_Y); bgCtx.stroke(); }
+    [WORLD_W * 0.24, WORLD_W * 0.68].forEach((lx) => {
       const cone = bgCtx.createLinearGradient(lx, 95, lx, FLOOR_Y);
       cone.addColorStop(0, 'rgba(250,204,21,0.24)'); cone.addColorStop(1, 'rgba(250,204,21,0)');
       bgCtx.fillStyle = cone;
@@ -336,31 +343,31 @@ export function bakeBackground(biomeIdx = state.run.biomeIdx) {
       bgCtx.fillStyle = '#374151'; bgCtx.fillRect(lx - 18, 88, 36, 9);
       bgCtx.fillStyle = '#FDE047'; bgCtx.fillRect(lx - 12, 97, 24, 4);
     });
-    [16, W * 0.45, W - 26].forEach((px) => {
+    [16, WORLD_W * 0.45, WORLD_W - 26].forEach((px) => {
       bgCtx.fillStyle = '#11161F'; bgCtx.fillRect(px, 0, 14, FLOOR_Y);
       bgCtx.fillStyle = 'rgba(255,255,255,0.08)'; bgCtx.fillRect(px + 2, 0, 3, FLOOR_Y);
     });
 
   } else if (biomeIdx === 4) {
-    const n1 = bgCtx.createRadialGradient(W * 0.3, H * 0.35, 10, W * 0.3, H * 0.35, W * 0.6);
+    const n1 = bgCtx.createRadialGradient(WORLD_W * 0.3, WORLD_H * 0.35, 10, WORLD_W * 0.3, WORLD_H * 0.35, WORLD_W * 0.6);
     n1.addColorStop(0, 'rgba(56,189,248,0.24)'); n1.addColorStop(0.55, 'rgba(139,92,246,0.14)'); n1.addColorStop(1, 'rgba(0,0,0,0)');
-    bgCtx.fillStyle = n1; bgCtx.fillRect(0, 0, W, FLOOR_Y);
-    const pr = W * 1.35, py = FLOOR_Y + pr - 26;
-    const atm = bgCtx.createRadialGradient(W * 0.5, py, pr - 8, W * 0.5, py, pr + 34);
+    bgCtx.fillStyle = n1; bgCtx.fillRect(0, 0, WORLD_W, FLOOR_Y);
+    const pr = WORLD_W * 1.35, py = FLOOR_Y + pr - 26;
+    const atm = bgCtx.createRadialGradient(WORLD_W * 0.5, py, pr - 8, WORLD_W * 0.5, py, pr + 34);
     atm.addColorStop(0, 'rgba(56,189,248,0.5)'); atm.addColorStop(1, 'rgba(56,189,248,0)');
-    bgCtx.fillStyle = atm; bgCtx.beginPath(); bgCtx.arc(W * 0.5, py, pr + 34, Math.PI, 0); bgCtx.fill();
-    bgCtx.fillStyle = '#070E24'; bgCtx.beginPath(); bgCtx.arc(W * 0.5, py, pr, Math.PI, 0); bgCtx.fill();
+    bgCtx.fillStyle = atm; bgCtx.beginPath(); bgCtx.arc(WORLD_W * 0.5, py, pr + 34, Math.PI, 0); bgCtx.fill();
+    bgCtx.fillStyle = '#070E24'; bgCtx.beginPath(); bgCtx.arc(WORLD_W * 0.5, py, pr, Math.PI, 0); bgCtx.fill();
 
   } else if (biomeIdx === 5) {
     bgCtx.fillStyle = '#172542';
     bgCtx.beginPath();
-    bgCtx.moveTo(0, FLOOR_Y); bgCtx.lineTo(W * 0.22, FLOOR_Y - 190); bgCtx.lineTo(W * 0.48, FLOOR_Y - 80);
-    bgCtx.lineTo(W * 0.76, FLOOR_Y - 220); bgCtx.lineTo(W, FLOOR_Y - 95); bgCtx.lineTo(W, FLOOR_Y);
+    bgCtx.moveTo(0, FLOOR_Y); bgCtx.lineTo(WORLD_W * 0.22, FLOOR_Y - 190); bgCtx.lineTo(WORLD_W * 0.48, FLOOR_Y - 80);
+    bgCtx.lineTo(WORLD_W * 0.76, FLOOR_Y - 220); bgCtx.lineTo(WORLD_W, FLOOR_Y - 95); bgCtx.lineTo(WORLD_W, FLOOR_Y);
     bgCtx.closePath(); bgCtx.fill();
     bgCtx.fillStyle = 'rgba(226, 232, 240, 0.28)';
-    bgCtx.beginPath(); bgCtx.moveTo(W * 0.22, FLOOR_Y - 190); bgCtx.lineTo(W * 0.16, FLOOR_Y - 140); bgCtx.lineTo(W * 0.28, FLOOR_Y - 145); bgCtx.closePath(); bgCtx.fill();
-    bgCtx.beginPath(); bgCtx.moveTo(W * 0.76, FLOOR_Y - 220); bgCtx.lineTo(W * 0.69, FLOOR_Y - 165); bgCtx.lineTo(W * 0.82, FLOOR_Y - 170); bgCtx.closePath(); bgCtx.fill();
-    const cx = W * 0.12, cy = FLOOR_Y - 58;
+    bgCtx.beginPath(); bgCtx.moveTo(WORLD_W * 0.22, FLOOR_Y - 190); bgCtx.lineTo(WORLD_W * 0.16, FLOOR_Y - 140); bgCtx.lineTo(WORLD_W * 0.28, FLOOR_Y - 145); bgCtx.closePath(); bgCtx.fill();
+    bgCtx.beginPath(); bgCtx.moveTo(WORLD_W * 0.76, FLOOR_Y - 220); bgCtx.lineTo(WORLD_W * 0.69, FLOOR_Y - 165); bgCtx.lineTo(WORLD_W * 0.82, FLOOR_Y - 170); bgCtx.closePath(); bgCtx.fill();
+    const cx = WORLD_W * 0.12, cy = FLOOR_Y - 58;
     bgCtx.fillStyle = '#2C1B12'; bgCtx.fillRect(cx, cy, 74, 58);
     bgCtx.beginPath(); bgCtx.moveTo(cx - 10, cy); bgCtx.lineTo(cx + 37, cy - 30); bgCtx.lineTo(cx + 84, cy); bgCtx.closePath(); bgCtx.fill();
     const cg = bgCtx.createRadialGradient(cx + 37, cy + 26, 4, cx + 37, cy + 26, 44);
@@ -368,7 +375,7 @@ export function bakeBackground(biomeIdx = state.run.biomeIdx) {
     bgCtx.fillStyle = cg; bgCtx.beginPath(); bgCtx.arc(cx + 37, cy + 26, 44, 0, Math.PI * 2); bgCtx.fill();
     bgCtx.fillStyle = '#FDE047'; bgCtx.fillRect(cx + 14, cy + 16, 16, 18); bgCtx.fillRect(cx + 44, cy + 16, 16, 18);
     bgCtx.fillStyle = '#0F1C2E';
-    [W * 0.42, W * 0.52, W * 0.64].forEach((tx, k) => {
+    [WORLD_W * 0.42, WORLD_W * 0.52, WORLD_W * 0.64].forEach((tx, k) => {
       const th = 56 + (k % 2) * 18;
       bgCtx.beginPath(); bgCtx.moveTo(tx, FLOOR_Y - th); bgCtx.lineTo(tx - 18, FLOOR_Y); bgCtx.lineTo(tx + 18, FLOOR_Y); bgCtx.closePath(); bgCtx.fill();
     });
@@ -376,25 +383,25 @@ export function bakeBackground(biomeIdx = state.run.biomeIdx) {
   } else if (biomeIdx === 6) {
     const mg = bgCtx.createLinearGradient(0, FLOOR_Y - 120, 0, FLOOR_Y);
     mg.addColorStop(0, 'rgba(234,88,12,0)'); mg.addColorStop(1, 'rgba(234,88,12,0.42)');
-    bgCtx.fillStyle = mg; bgCtx.fillRect(0, FLOOR_Y - 120, W, 120);
+    bgCtx.fillStyle = mg; bgCtx.fillRect(0, FLOOR_Y - 120, WORLD_W, 120);
     bgCtx.fillStyle = '#140808';
     bgCtx.beginPath();
-    bgCtx.moveTo(0, 0); bgCtx.lineTo(W, 0); bgCtx.lineTo(W, 130);
-    bgCtx.quadraticCurveTo(W * 0.5, 60, 0, 130); bgCtx.closePath(); bgCtx.fill();
+    bgCtx.moveTo(0, 0); bgCtx.lineTo(WORLD_W, 0); bgCtx.lineTo(WORLD_W, 130);
+    bgCtx.quadraticCurveTo(WORLD_W * 0.5, 60, 0, 130); bgCtx.closePath(); bgCtx.fill();
     bgCtx.strokeStyle = 'rgba(255, 160, 120, 0.22)'; bgCtx.lineWidth = 4; bgCtx.setLineDash([8, 6]);
-    [W * 0.2, W * 0.62].forEach((cx) => {
+    [WORLD_W * 0.2, WORLD_W * 0.62].forEach((cx) => {
       bgCtx.beginPath(); bgCtx.moveTo(cx, 0); bgCtx.lineTo(cx, FLOOR_Y - 120); bgCtx.stroke();
     });
     bgCtx.setLineDash([]);
 
   } else if (biomeIdx === 7) {
     bgCtx.fillStyle = '#08111E';
-    bgCtx.fillRect(0, 120, W * 0.24, FLOOR_Y - 120);
-    bgCtx.fillRect(W * 0.72, 150, W * 0.28, FLOOR_Y - 150);
+    bgCtx.fillRect(0, 120, WORLD_W * 0.24, FLOOR_Y - 120);
+    bgCtx.fillRect(WORLD_W * 0.72, 150, WORLD_W * 0.28, FLOOR_Y - 150);
     const signs = [
-      { x: W * 0.06, y: 170, w: 26, h: 92, c: '#22D3EE' },
-      { x: W * 0.16, y: 240, w: 22, h: 74, c: '#F472B6' },
-      { x: W * 0.77, y: 210, w: 24, h: 86, c: '#FACC15' }
+      { x: WORLD_W * 0.06, y: 170, w: 26, h: 92, c: '#22D3EE' },
+      { x: WORLD_W * 0.16, y: 240, w: 22, h: 74, c: '#F472B6' },
+      { x: WORLD_W * 0.77, y: 210, w: 24, h: 86, c: '#FACC15' }
     ];
     signs.forEach((s) => {
       bgCtx.fillStyle = 'rgba(10, 18, 32, 0.88)';
@@ -411,7 +418,7 @@ export function bakeBackground(biomeIdx = state.run.biomeIdx) {
   bgCtx.strokeStyle = 'rgba(253, 224, 71, 0.25)';
   bgCtx.lineWidth = 1.2;
   bgCtx.setLineDash([6, 8]);
-  bgCtx.beginPath(); bgCtx.moveTo(0, RAINMAKER_Y); bgCtx.lineTo(W, RAINMAKER_Y); bgCtx.stroke();
+  bgCtx.beginPath(); bgCtx.moveTo(0, RAINMAKER_Y); bgCtx.lineTo(WORLD_W, RAINMAKER_Y); bgCtx.stroke();
   bgCtx.setLineDash([]);
   bgCtx.font = '800 9px -apple-system, BlinkMacSystemFont, sans-serif';
   bgCtx.fillStyle = 'rgba(253, 224, 71, 0.55)';
@@ -421,20 +428,20 @@ export function bakeBackground(biomeIdx = state.run.biomeIdx) {
   // Court Floor
   if (biomeIdx === 4) {
     bgCtx.fillStyle = '#040814';
-    bgCtx.fillRect(0, FLOOR_Y, W, H - FLOOR_Y);
-    const padW = W * 0.28;
-    [W * 0.04, W * 0.36, W * 0.68].forEach((px) => {
+    bgCtx.fillRect(0, FLOOR_Y, WORLD_W, WORLD_H - FLOOR_Y);
+    const padW = WORLD_W * 0.28;
+    [WORLD_W * 0.04, WORLD_W * 0.36, WORLD_W * 0.68].forEach((px) => {
       bgCtx.fillStyle = 'rgba(56,189,248,0.22)';
       roundedRectPath(bgCtx, px - 2, FLOOR_Y - 2, padW + 4, 12, 6); bgCtx.fill();
       bgCtx.fillStyle = '#1E293B'; bgCtx.strokeStyle = '#38BDF8'; bgCtx.lineWidth = 1.8;
       roundedRectPath(bgCtx, px, FLOOR_Y, padW, 8, 4); bgCtx.fill(); bgCtx.stroke();
     });
   } else {
-    const fl = bgCtx.createLinearGradient(0, FLOOR_Y, 0, H);
+    const fl = bgCtx.createLinearGradient(0, FLOOR_Y, 0, WORLD_H);
     fl.addColorStop(0, b.floor[0]); fl.addColorStop(1, b.floor[1]);
-    bgCtx.fillStyle = fl; bgCtx.fillRect(0, FLOOR_Y, W, H - FLOOR_Y);
+    bgCtx.fillStyle = fl; bgCtx.fillRect(0, FLOOR_Y, WORLD_W, WORLD_H - FLOOR_Y);
     bgCtx.strokeStyle = b.accent; bgCtx.globalAlpha = 0.82; bgCtx.lineWidth = 2.5;
-    bgCtx.beginPath(); bgCtx.moveTo(0, FLOOR_Y); bgCtx.lineTo(W, FLOOR_Y); bgCtx.stroke();
+    bgCtx.beginPath(); bgCtx.moveTo(0, FLOOR_Y); bgCtx.lineTo(WORLD_W, FLOOR_Y); bgCtx.stroke();
     bgCtx.globalAlpha = 1;
   }
 }
@@ -443,7 +450,6 @@ export function bakeBackground(biomeIdx = state.run.biomeIdx) {
  * HOOPS, SPAWNER & ROUND SETUP
  * ========================================================================= */
 function computeRimWidth() {
-  const { BALL_R } = state.view;
   let mult = 2.25;
   if (hasRiskDownside('tiny_rim')) mult *= 0.85;
   if (hasBoost('mega_rim')) mult *= 1.25;
@@ -454,7 +460,6 @@ function computeRimWidth() {
 }
 
 function createHoop(baseX, baseY, idx = 0) {
-  const { BALL_R } = state.view;
   const rimW = computeRimWidth();
   const h = {
     idx,
@@ -486,20 +491,18 @@ export function getTargetForRound(r) {
 }
 
 function registerFirstSightPill(toyKey, x, y) {
-  const { W } = state.view;
   const run = state.run;
   if (run.seenToys.has(toyKey)) return;
   const meta = TOY_META[toyKey];
   if (!meta || !meta.pill) return;
   run.seenToys.add(toyKey);
-  run.activePills.push({ text: meta.pill, x: Math.max(66, Math.min(W - 66, x)), y: Math.max(128, y) });
+  run.activePills.push({ text: meta.pill, x: Math.max(66, Math.min(WORLD_W - 66, x)), y: Math.max(128, y) });
 }
 
 // Helper to place a Pinball Bumper with >= 95px spacing from all other bumpers
 function tryPlaceBumper(x, y, r = 19) {
-  const { W, FLOOR_Y, RAINMAKER_Y } = state.view;
   const { bumpers } = state.court;
-  const cx = Math.max(W * 0.30, Math.min(W * 0.72, x));
+  const cx = Math.max(WORLD_W * 0.30, Math.min(WORLD_W * 0.72, x));
   const cy = Math.max(RAINMAKER_Y + 42, Math.min(FLOOR_Y - 82, y));
   for (let i = 0; i < bumpers.length; i++) {
     if (Math.hypot(cx - bumpers[i].x, cy - bumpers[i].y) < 95) return false;
@@ -509,7 +512,6 @@ function tryPlaceBumper(x, y, r = 19) {
 }
 
 export function setupRound(preserveScore = false, onStatusPill = null) {
-  const { W, H, FLOOR_Y, CEILING_Y, BALL_R, RAINMAKER_Y } = state.view;
   const run = state.run;
   const {
     hoops, bumpers, orbitBumpers, bouncePads, rings, blockers,
@@ -561,16 +563,16 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
   // Dynamic Hoop Placement (R1 is standard; R2+ varies height & horizontal depth)
   const rimW = computeRimWidth();
   const rightMargin = run.roundNum === 1
-    ? Math.max(22, W * 0.06)
-    : Math.max(22, W * (0.05 + Math.random() * 0.11));
-  const mainHoopX = W - rightMargin - 12 - rimW * 0.5;
+    ? Math.max(22, WORLD_W * 0.06)
+    : Math.max(22, WORLD_W * (0.05 + Math.random() * 0.11));
+  const mainHoopX = WORLD_W - rightMargin - 12 - rimW * 0.5;
   const mainHoopY = run.roundNum === 1
-    ? Math.max(210, H * 0.36)
-    : Math.max(190, Math.min(FLOOR_Y - 190, H * (0.28 + Math.random() * 0.22)));
+    ? Math.max(210, WORLD_H * 0.36)
+    : Math.max(190, Math.min(FLOOR_Y - 190, WORLD_H * (0.28 + Math.random() * 0.22)));
 
   if (run.bossType === 'twins') {
-    const h0 = createHoop(W - Math.max(24, W * 0.06) - 12 - rimW * 0.5, Math.max(195, H * 0.30), 0);
-    const h1 = createHoop(h0.x - W * 0.14, Math.max(305, H * 0.49), 1);
+    const h0 = createHoop(WORLD_W - Math.max(24, WORLD_W * 0.06) - 12 - rimW * 0.5, Math.max(195, WORLD_H * 0.30), 0);
+    const h1 = createHoop(h0.x - WORLD_W * 0.14, Math.max(305, WORLD_H * 0.49), 1);
     h0.twinLocked = (run.activeTwinIdx !== 0);
     h1.twinLocked = (run.activeTwinIdx !== 1);
     hoops.push(h0, h1);
@@ -590,10 +592,10 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
 
   // 4-Zone Anti-Clutter Spawner: High Sky, Mid-Court, Low Floor, Rim Front
   const zones = {
-    high:  { x: W * (0.48 + Math.random() * 0.14), y: Math.max(RAINMAKER_Y + 46, mainHoopY - 68), used: false },
-    mid:   { x: W * (0.44 + Math.random() * 0.12), y: mainHoopY + 28, used: false },
-    low:   { x: W * (0.40 + Math.random() * 0.18), y: FLOOR_Y - 90, used: false },
-    front: { x: hoops[0].rimLeftX - 42,            y: mainHoopY - 8, used: false }
+    high:  { x: WORLD_W * (0.48 + Math.random() * 0.14), y: Math.max(RAINMAKER_Y + 46, mainHoopY - 68), used: false },
+    mid:   { x: WORLD_W * (0.44 + Math.random() * 0.12), y: mainHoopY + 28, used: false },
+    low:   { x: WORLD_W * (0.40 + Math.random() * 0.18), y: FLOOR_Y - 90, used: false },
+    front: { x: hoops[0].rimLeftX - 42,                  y: mainHoopY - 8, used: false }
   };
 
   const claimZone = (preferred) => {
@@ -607,14 +609,14 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
   const toys = run.activeToys;
   if (toys.includes('roof') || hasBoost('bouncy_roof')) {
     run.hasBouncyCeiling = true;
-    registerFirstSightPill('roof', W * 0.5, CEILING_Y + 26);
+    registerFirstSightPill('roof', WORLD_W * 0.5, CEILING_Y + 26);
   }
   if (toys.includes('ring')) {
     const z = claimZone(['high', 'mid']);
     rings.push({ x: z.x, y: z.y, r: BALL_R * 1.75, hit: false, phase: 0, mult: 2 });
   }
   if (hasTwist('DOUBLE RINGS')) {
-    rings.push({ x: W * 0.44, y: Math.max(RAINMAKER_Y + 55, mainHoopY - 12), r: BALL_R * 1.7, hit: false, phase: 1.5, mult: 2 });
+    rings.push({ x: WORLD_W * 0.44, y: Math.max(RAINMAKER_Y + 55, mainHoopY - 12), r: BALL_R * 1.7, hit: false, phase: 1.5, mult: 2 });
   }
   if (toys.includes('bumpers')) {
     const z = claimZone(['mid', 'low', 'high']);
@@ -623,8 +625,8 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
   }
   if (toys.includes('pad') || hasTwist('BOUNCY FLOOR') || hasPerk('bouncy_floor')) {
     const fullFloor = hasTwist('BOUNCY FLOOR') || hasPerk('bouncy_floor');
-    const px = fullFloor ? 10 : W * 0.34;
-    const pw = fullFloor ? W - 20 : W * 0.38;
+    const px = fullFloor ? 10 : WORLD_W * 0.34;
+    const pw = fullFloor ? WORLD_W - 20 : WORLD_W * 0.38;
     bouncePads.push({ x: px, w: pw, y: FLOOR_Y, pulse: 0 });
     if (toys.includes('pad')) registerFirstSightPill('pad', px + pw * 0.5, FLOOR_Y - 22);
   }
@@ -655,7 +657,7 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
   }
   if (toys.includes('portals') || run.bossType === 'shrink_portals') {
     const zIn = claimZone(['low', 'mid']);
-    const outX = Math.max(W * 0.54, hoops[0].rimLeftX - 48);
+    const outX = Math.max(WORLD_W * 0.54, hoops[0].rimLeftX - 48);
     const outY = Math.max(RAINMAKER_Y + 46, hoops[0].y - 84);
     portals.push({ x: zIn.x, y: zIn.y, outX, outY, r: 24, phase: 0 });
     registerFirstSightPill('portals', zIn.x, zIn.y - 36);
@@ -672,7 +674,7 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
   const pinStacks = perkCount('pinball_pro');
   for (let k = 0; k < pinStacks * 2; k++) {
     for (let tries = 0; tries < 10; tries++) {
-      const bx = W * (0.34 + Math.random() * 0.34);
+      const bx = WORLD_W * (0.34 + Math.random() * 0.34);
       const by = RAINMAKER_Y + 55 + Math.random() * (FLOOR_Y - RAINMAKER_Y - 150);
       if (tryPlaceBumper(bx, by, 17)) break;
     }
@@ -680,7 +682,6 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
 }
 
 export function pickBallSpawn(isSolvableFn = () => true) {
-  const { W, H, FLOOR_Y, BALL_R } = state.view;
   const run = state.run;
   const { hoops, bumpers } = state.court;
 
@@ -690,10 +691,10 @@ export function pickBallSpawn(isSolvableFn = () => true) {
   }
 
   const spec = run.roundQueue[0];
-  const minX = spec.base === 'heavy' ? W * 0.24 : W * 0.14;
-  const maxX = Math.min(W * 0.44, hoops[0].rimLeftX - BALL_R * 4.2);
-  const minY = spec.base === 'heavy' ? H * 0.48 : H * 0.50;
-  const maxY = Math.min(FLOOR_Y - BALL_R * 2.5, H * 0.70);
+  const minX = spec.base === 'heavy' ? WORLD_W * 0.24 : WORLD_W * 0.14;
+  const maxX = Math.min(WORLD_W * 0.44, hoops[0].rimLeftX - BALL_R * 4.2);
+  const minY = spec.base === 'heavy' ? WORLD_H * 0.48 : WORLD_H * 0.50;
+  const maxY = Math.min(FLOOR_Y - BALL_R * 2.5, WORLD_H * 0.70);
 
   let sx = minX + Math.random() * Math.max(8, maxX - minX);
   let sy = minY + Math.random() * Math.max(8, maxY - minY);
@@ -707,7 +708,7 @@ export function pickBallSpawn(isSolvableFn = () => true) {
   for (let i = 0; i < bumpers.length; i++) {
     const bp = bumpers[i];
     if (!bp.broken && Math.hypot(sx - bp.x, sy - bp.y) < 110) {
-      bp.x = Math.min(W * 0.68, bp.x + 48);
+      bp.x = Math.min(WORLD_W * 0.68, bp.x + 48);
     }
   }
 
@@ -731,7 +732,7 @@ export function pickBallSpawn(isSolvableFn = () => true) {
     flightTime: 0,
     ringMultHit: 1,
     shatteredSomething: false,
-    peakY: H,
+    peakY: WORLD_H,
     hasSplit: false,
     ringDropped: false,
     slamUsed: false,
@@ -750,12 +751,11 @@ export function pickBallSpawn(isSolvableFn = () => true) {
  * OPTIMIZED RENDERER (OFFSCREEN CACHE + ZERO shadowBlur)
  * ========================================================================= */
 function drawCourtBackground(ctx, dt) {
-  const { W, H, FLOOR_Y, CEILING_Y } = state.view;
   const { bgCanvas } = state.render;
   const { stars, rainDrops, snowFlakes, embers, windRibbons, subwayTrain } = state.scenery;
   const run = state.run;
 
-  ctx.drawImage(bgCanvas, 0, 0, W, H);
+  ctx.drawImage(bgCanvas, 0, 0, WORLD_W, WORLD_H);
 
   if (run.leftWallFlash.life > 0) {
     const a = run.leftWallFlash.life, gy = run.leftWallFlash.y;
@@ -767,9 +767,9 @@ function drawCourtBackground(ctx, dt) {
   if (run.hasBouncyCeiling) {
     const glowA = 0.25 + run.ceilingPulse * 0.4;
     ctx.fillStyle = `rgba(45, 212, 191, ${glowA})`;
-    ctx.fillRect(8, CEILING_Y - 4, W - 16, 10);
+    ctx.fillRect(8, CEILING_Y - 4, WORLD_W - 16, 10);
     ctx.fillStyle = run.ceilingPulse > 0 ? '#99F6E4' : '#2DD4BF';
-    roundedRectPath(ctx, 10, CEILING_Y - 2, W - 20, 5, 2.5);
+    roundedRectPath(ctx, 10, CEILING_Y - 2, WORLD_W - 20, 5, 2.5);
     ctx.fill();
   }
 
@@ -787,25 +787,25 @@ function drawCourtBackground(ctx, dt) {
     for (let i = 0; i < rainDrops.length; i++) {
       const r = rainDrops[i];
       r.y += r.spd * dt; r.x -= r.spd * 0.22 * dt;
-      if (r.y > FLOOR_Y) { r.y = -20; r.x = Math.random() * (W + 100); }
+      if (r.y > FLOOR_Y) { r.y = -20; r.x = Math.random() * (WORLD_W + 100); }
       ctx.moveTo(r.x, r.y); ctx.lineTo(r.x - r.len * 0.22, r.y + r.len);
     }
     ctx.stroke();
   } else if (bi === 2) {
     const midY = 148 + Math.sin(run.clock * 1.6) * 7;
     ctx.strokeStyle = 'rgba(255, 235, 180, 0.32)'; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(0, 118); ctx.quadraticCurveTo(W * 0.5, midY, W, 114); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, 118); ctx.quadraticCurveTo(WORLD_W * 0.5, midY, WORLD_W, 114); ctx.stroke();
     for (let k = 1; k <= 7; k++) {
       const t = k / 8;
-      const bx = 2 * (1 - t) * t * (W * 0.5) + t * t * W;
+      const bx = 2 * (1 - t) * t * (WORLD_W * 0.5) + t * t * WORLD_W;
       const by = (1 - t) * (1 - t) * 118 + 2 * (1 - t) * t * midY + t * t * 114;
       ctx.fillStyle = 'rgba(253, 224, 71, 0.28)'; ctx.beginPath(); ctx.arc(bx, by + 3, 9, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#FEF08A'; ctx.beginPath(); ctx.arc(bx, by + 3, 3, 0, Math.PI * 2); ctx.fill();
     }
     ctx.fillStyle = 'rgba(25, 52, 118, 0.52)';
     ctx.beginPath(); ctx.moveTo(0, FLOOR_Y);
-    for (let x = 0; x <= W; x += 26) ctx.lineTo(x, FLOOR_Y - 18 + Math.sin(x * 0.035 + run.clock * 2.6) * 5);
-    ctx.lineTo(W, FLOOR_Y); ctx.closePath(); ctx.fill();
+    for (let x = 0; x <= WORLD_W; x += 26) ctx.lineTo(x, FLOOR_Y - 18 + Math.sin(x * 0.035 + run.clock * 2.6) * 5);
+    ctx.lineTo(WORLD_W, FLOOR_Y); ctx.closePath(); ctx.fill();
   } else if (bi === 3 && subwayTrain.active) {
     const ty = FLOOR_Y - 76;
     ctx.fillStyle = '#0F172A'; ctx.fillRect(subwayTrain.x, ty, 320, 62);
@@ -817,7 +817,7 @@ function drawCourtBackground(ctx, dt) {
       const sf = snowFlakes[i];
       sf.y += sf.spd * dt;
       sf.x += Math.sin(run.clock * 1.5 + sf.phase) * 18 * dt;
-      if (sf.y > FLOOR_Y) { sf.y = -8; sf.x = Math.random() * W; }
+      if (sf.y > FLOOR_Y) { sf.y = -8; sf.x = Math.random() * WORLD_W; }
       ctx.beginPath(); ctx.arc(sf.x, sf.y, sf.r, 0, Math.PI * 2); ctx.fill();
     }
   } else if (bi === 6) {
@@ -825,7 +825,7 @@ function drawCourtBackground(ctx, dt) {
       const em = embers[i];
       em.y -= em.spd * dt;
       em.x += Math.sin(run.clock * 2.5 + em.phase) * 24 * dt;
-      if (em.y < 100) { em.y = FLOOR_Y - 4; em.x = Math.random() * W; }
+      if (em.y < 100) { em.y = FLOOR_Y - 4; em.x = Math.random() * WORLD_W; }
       ctx.fillStyle = i % 2 === 0 ? 'rgba(251, 146, 60, 0.75)' : 'rgba(253, 224, 71, 0.65)';
       ctx.beginPath(); ctx.arc(em.x, em.y, em.r, 0, Math.PI * 2); ctx.fill();
     }
@@ -838,8 +838,8 @@ function drawCourtBackground(ctx, dt) {
     for (let i = 0; i < windRibbons.length; i++) {
       const wr = windRibbons[i];
       wr.x += run.windX * 1.15 * dt;
-      if (dir > 0 && wr.x > W + 80) wr.x = -80;
-      if (dir < 0 && wr.x < -80) wr.x = W + 80;
+      if (dir > 0 && wr.x > WORLD_W + 80) wr.x = -80;
+      if (dir < 0 && wr.x < -80) wr.x = WORLD_W + 80;
       ctx.moveTo(wr.x, wr.y);
       ctx.quadraticCurveTo(wr.x + wr.len * 0.5 * dir, wr.y + Math.sin(run.clock * 4 + wr.phase) * 9, wr.x + wr.len * dir, wr.y);
     }
@@ -1015,7 +1015,6 @@ function drawCourtToys(ctx) {
 }
 
 function drawHoopsBack(ctx) {
-  const { W, BALL_R } = state.view;
   const { hoops } = state.court;
   const isHolo = state.run.biomeIdx === 4;
   for (let i = 0; i < hoops.length; i++) {
@@ -1023,7 +1022,7 @@ function drawHoopsBack(ctx) {
     ctx.save();
     if (h.twinLocked) ctx.globalAlpha = 0.42;
     ctx.strokeStyle = '#334155'; ctx.lineWidth = 6;
-    ctx.beginPath(); ctx.moveTo(h.boardX + 4, h.y - BALL_R * 1.2); ctx.lineTo(W + 6, h.y - BALL_R * 1.2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(h.boardX + 4, h.y - BALL_R * 1.2); ctx.lineTo(WORLD_W + 6, h.y - BALL_R * 1.2); ctx.stroke();
     ctx.fillStyle = isHolo ? 'rgba(56,189,248,0.35)' : '#F8FAFC';
     ctx.strokeStyle = isHolo ? '#38BDF8' : '#CBD5E1'; ctx.lineWidth = 2;
     roundedRectPath(ctx, h.boardX, h.boardTop, 8, h.boardBottom - h.boardTop, 3);
@@ -1147,7 +1146,6 @@ function drawLivingApexAim(ctx, aimPreview) {
   const readyBall = state.readyBall;
   if (!input.active || !readyBall) return;
 
-  const { GRAVITY, BALL_R, RAINMAKER_Y } = state.view;
   const run = state.run;
   const isPower = hasBoost('power_shot');
 
@@ -1217,7 +1215,6 @@ function drawLivingApexAim(ctx, aimPreview) {
 }
 
 function drawRackAndCrowd(ctx, dt) {
-  const { H, FLOOR_Y } = state.view;
   const { crowd } = state.scenery;
   const run = state.run;
 
@@ -1227,13 +1224,13 @@ function drawRackAndCrowd(ctx, dt) {
   for (let i = 0; i < crowd.length; i++) {
     const c = crowd[i];
     const jump = run.crowdHype > 0 ? Math.abs(Math.sin(run.clock * 14 + c.phase)) * 12 * run.crowdHype : 0;
-    const cy = H - 8 - jump;
+    const cy = WORLD_H - 8 - jump;
     ctx.beginPath(); ctx.arc(c.x, cy - c.r * 1.1, c.r * 0.72, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.arc(c.x, cy + 4, c.r * 1.35, Math.PI, 0); ctx.fill();
   }
 
   const startX = 24;
-  const rackY = FLOOR_Y + (H - FLOOR_Y) * 0.48;
+  const rackY = FLOOR_Y + (WORLD_H - FLOOR_Y) * 0.48;
   const maxShow = Math.min(run.roundQueue.length, 11);
   for (let i = 0; i < maxShow; i++) {
     const spec = run.roundQueue[i];
@@ -1255,11 +1252,10 @@ function drawRackAndCrowd(ctx, dt) {
 }
 
 function drawOnboardingHint(ctx) {
-  const { W, FLOOR_Y } = state.view;
   const run = state.run;
   if (run.hasShotOnce || state.input.active || run.phase !== 'PLAYING' || !state.readyBall) return;
   const pulse = (Math.sin(run.clock * 3.2) + 1) * 0.5;
-  const bx = W * 0.5, by = FLOOR_Y - 52, off = pulse * 32;
+  const bx = WORLD_W * 0.5, by = FLOOR_Y - 52, off = pulse * 32;
   ctx.save();
   ctx.globalAlpha = 0.82; ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 2;
   ctx.setLineDash([4, 4]);
@@ -1273,7 +1269,6 @@ function drawOnboardingHint(ctx) {
 }
 
 function updateAndDrawJuice(ctx, dt) {
-  const { W, H, GRAVITY } = state.view;
   const { particlePool, callouts, shockwaves } = state.pools;
   const run = state.run;
 
@@ -1321,7 +1316,7 @@ function updateAndDrawJuice(ctx, dt) {
   if (run.missFlash > 0) {
     run.missFlash = Math.max(0, run.missFlash - dt);
     ctx.fillStyle = `rgba(239, 68, 68, ${(run.missFlash / 0.24) * 0.22})`;
-    ctx.fillRect(0, 0, W, H);
+    ctx.fillRect(0, 0, WORLD_W, WORLD_H);
   }
 }
 

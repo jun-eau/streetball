@@ -9,6 +9,9 @@ import {
   RISK_REWARD_PERKS,
   TEMP_BOOSTS,
   OVERTIME_TWISTS,
+  WORLD_W,
+  WORLD_H,
+  RAINMAKER_Y,
   FIXED_DT,
   MAX_PULL_PX,
   DEAD_ZONE_PX,
@@ -118,28 +121,32 @@ function syncViewportSize(force = false) {
   if (w <= 0 || h <= 0) return false;
   const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
   const v = state.view;
-  if (!force && w === v.W && h === v.H && nextDpr === v.DPR && v.initialized) return true;
+  if (!force && w === v.screenW && h === v.screenH && nextDpr === v.dpr && v.initialized) return true;
 
   const wasUninit = !v.initialized;
-  v.W = w; v.H = h; v.DPR = nextDpr;
-  canvas.width = Math.round(v.W * v.DPR);
-  canvas.height = Math.round(v.H * v.DPR);
-  ctx.setTransform(v.DPR, 0, 0, v.DPR, 0, 0);
+  v.screenW = w;
+  v.screenH = h;
+  v.dpr = nextDpr;
+  v.scale = Math.min(w / WORLD_W, h / WORLD_H);
+  v.offsetX = (w - WORLD_W * v.scale) * 0.5;
+  v.offsetY = (h - WORLD_H * v.scale) * 0.5;
 
-  v.BALL_R = Math.max(14, Math.min(19, v.W * 0.041));
-  v.FLOOR_Y = v.H - Math.max(74, v.H * 0.095);
-  v.CEILING_Y = 92;
-  v.GRAVITY = Math.max(1350, v.H * 1.62);
-  v.RAINMAKER_Y = Math.max(122, v.H * 0.17);
+  const rootStyle = document.documentElement.style;
+  rootStyle.setProperty('--court-w', `${WORLD_W * v.scale}px`);
+  rootStyle.setProperty('--court-h', `${WORLD_H * v.scale}px`);
+  rootStyle.setProperty('--court-left', `${v.offsetX}px`);
+  rootStyle.setProperty('--court-top', `${v.offsetY}px`);
 
-  initScenery();
-  v.initialized = true;
+  canvas.width = Math.round(v.screenW * v.dpr);
+  canvas.height = Math.round(v.screenH * v.dpr);
+  ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
 
   if (wasUninit) {
+    initScenery();
+    v.initialized = true;
     startNewRun();
   } else {
     bakeBackground(run.biomeIdx);
-    setupRound(true);
   }
   return true;
 }
@@ -546,6 +553,14 @@ const physicsCallbacks = {
   onSpawnNextBall: () => pickBallSpawn(isBallSpotSolvable)
 };
 
+function toWorld(clientX, clientY) {
+  const v = state.view;
+  return {
+    x: (clientX - v.offsetX) / (v.scale || 1),
+    y: (clientY - v.offsetY) / (v.scale || 1)
+  };
+}
+
 function updateAim(x, y) {
   let dx = input.startX - x, dy = input.startY - y;
   let dist = Math.hypot(dx, dy);
@@ -556,7 +571,7 @@ function updateAim(x, y) {
   if (input.valid && state.readyBall) {
     const vel = getLaunchVelocity(dx, dy, state.readyBall.base);
     const sim = computeAimPreview(state.readyBall, vel.vx, vel.vy, state.readyBall);
-    const inRain = sim.apex && sim.apex.y <= state.view.RAINMAKER_Y;
+    const inRain = sim.apex && sim.apex.y <= RAINMAKER_Y;
     if (inRain && !input.inRainmakerPrev) {
       sound.playRainmakerTick();
       sound.haptic(10);
@@ -594,24 +609,34 @@ function endAim(id) {
 if (window.PointerEvent) {
   canvas.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    beginAim(e.pointerId, e.clientX, e.clientY);
+    const p = toWorld(e.clientX, e.clientY);
+    beginAim(e.pointerId, p.x, p.y);
     try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
   }, { passive: false });
   canvas.addEventListener('pointermove', (e) => {
     e.preventDefault();
-    if (input.active && e.pointerId === input.pointerId) updateAim(e.clientX, e.clientY);
+    if (input.active && e.pointerId === input.pointerId) {
+      const p = toWorld(e.clientX, e.clientY);
+      updateAim(p.x, p.y);
+    }
   }, { passive: false });
   canvas.addEventListener('pointerup', (e) => { e.preventDefault(); endAim(e.pointerId); }, { passive: false });
   canvas.addEventListener('pointercancel', (e) => { e.preventDefault(); endAim(e.pointerId); }, { passive: false });
 } else {
   canvas.addEventListener('touchstart', (e) => {
     e.preventDefault();
-    if (e.changedTouches[0]) beginAim(e.changedTouches[0].identifier, e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+    if (e.changedTouches[0]) {
+      const p = toWorld(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+      beginAim(e.changedTouches[0].identifier, p.x, p.y);
+    }
   }, { passive: false });
   canvas.addEventListener('touchmove', (e) => {
     e.preventDefault();
     for (let i = 0; i < e.changedTouches.length; i++) {
-      if (e.changedTouches[i].identifier === input.pointerId) updateAim(e.changedTouches[i].clientX, e.changedTouches[i].clientY);
+      if (e.changedTouches[i].identifier === input.pointerId) {
+        const p = toWorld(e.changedTouches[i].clientX, e.changedTouches[i].clientY);
+        updateAim(p.x, p.y);
+      }
     }
   }, { passive: false });
   canvas.addEventListener('touchend', (e) => { e.preventDefault(); endAim(input.pointerId); }, { passive: false });
@@ -663,7 +688,17 @@ function loop(ts) {
     }
   }
 
+  const v = state.view;
+  ctx.fillStyle = '#070B16';
+  ctx.fillRect(0, 0, v.screenW, v.screenH);
+
   ctx.save();
+  ctx.translate(v.offsetX, v.offsetY);
+  ctx.scale(v.scale, v.scale);
+  ctx.beginPath();
+  ctx.rect(0, 0, WORLD_W, WORLD_H);
+  ctx.clip();
+
   const hoops = state.court.hoops;
   if (run.cameraZoom > 1.001 && hoops.length > 0) {
     const z = run.cameraZoom;
@@ -686,6 +721,19 @@ function loop(ts) {
   drawBallsAndEffects(frameDt, aimPreview);
 
   ctx.restore();
+
+  if (v.screenW > WORLD_W * v.scale + 4) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(
+      Math.round(v.offsetX) + 0.5,
+      Math.round(v.offsetY) + 0.5,
+      Math.round(WORLD_W * v.scale) - 1,
+      Math.round(WORLD_H * v.scale) - 1
+    );
+    ctx.restore();
+  }
   requestAnimationFrame(loop);
 }
 

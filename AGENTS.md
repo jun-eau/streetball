@@ -1,7 +1,9 @@
 # Sunset Streetball: Gauntlet — Workspace Rules & Handoff Spec
 
 ## Project Overview
-A 1-player, portrait 2D Canvas roguelike basketball game designed for one-handed pull-back slingshot play on a **Pixel 9 Pro XL** (448×997 CSS px, 120Hz OLED) and hosted as a zero-build static PWA on **GitHub Pages**.
+A 1-player, portrait 2D Canvas roguelike basketball game designed for one-handed pull-back slingshot play across **any device** (small phones, tall phones, tablets, and desktop browsers) and hosted as a zero-build static PWA on **GitHub Pages**.
+
+All physics, court layout, and pointer input operate inside a fixed **`450×800` virtual logical court** (`WORLD_W × WORLD_H`) that scales uniformly to fit any viewport while keeping HTML HUD and overlays pinned to the scaled court bounds via CSS custom properties (`--court-w`, `--court-h`, `--court-left`, `--court-top`).
 
 ## Non-Negotiable Architecture & Performance Invariants
 - **Zero External Assets / Zero Bundler Required:** Procedural Canvas 2D visuals, Web Audio API synth, and `navigator.vibrate()` haptics. When refactoring out of the single-file `index.html`, use native ES Modules (`<script type="module" src="src/main.js">`) so GitHub Pages serves it directly with no build step.
@@ -36,7 +38,10 @@ Prioritized fixes & v3.0 goals from OT R101 playtest:
 
 ## Verification Workflow
 - Serve locally via `npx serve .` or `python -m http.server 8000`.
-- Verify UI and physics changes at mobile portrait viewport (`448×997`, `deviceScaleFactor: 2`) before committing.
+- Verify UI, HUD alignment, overlays, and physics across all 3 reference viewports before committing:
+  - Small mobile: `375×667`
+  - Tall mobile: `448×997` (`deviceScaleFactor: 2`)
+  - Desktop landscape: `1280×800`
 
 ## File Structure & Import Rules
 Strictly acyclic 3-tier ES-module DAG (**Tier 0 → Tier 1 → Tier 2**). Horizontal imports within a tier and upward imports are forbidden:

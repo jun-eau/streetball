@@ -77,6 +77,14 @@ export const TOY_META = {
 
 export const OVERTIME_TWISTS = ['LOW-G', 'BOUNCY FLOOR', 'DOUBLE RINGS', 'STRONG WIND'];
 
+export const WORLD_W = 450;
+export const WORLD_H = 800;
+export const BALL_R = 17;
+export const FLOOR_Y = 724;
+export const CEILING_Y = 92;
+export const RAINMAKER_Y = 140;
+export const GRAVITY = 1550;
+
 export const FIXED_DT = 1 / 240;
 export const MAX_PULL_PX = 150;
 export const DEAD_ZONE_PX = 18;

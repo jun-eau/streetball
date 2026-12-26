@@ -2,7 +2,18 @@
  * TIER 1 DOMAIN MODULE — Fixed-timestep physics, collisions & aim preview
  * Imports ONLY: constants.js, state.js, audio.js (ZERO horizontal imports)
  * ========================================================================= */
-import { MAX_PULL_PX, PARTICLE_POOL_SIZE, TRAIL_LEN } from './constants.js';
+import {
+  WORLD_W,
+  WORLD_H,
+  BALL_R,
+  FLOOR_Y,
+  CEILING_Y,
+  RAINMAKER_Y,
+  GRAVITY,
+  MAX_PULL_PX,
+  PARTICLE_POOL_SIZE,
+  TRAIL_LEN
+} from './constants.js';
 import { state } from './state.js';
 import { sound } from './audio.js';
 
@@ -28,7 +39,6 @@ function createTrailBuffer() {
 }
 
 function computeRimWidth() {
-  const { BALL_R } = state.view;
   let mult = 2.25;
   if (hasRiskDownside('tiny_rim')) mult *= 0.85;
   if (hasBoost('mega_rim')) mult *= 1.25;
@@ -39,12 +49,11 @@ function computeRimWidth() {
 }
 
 function updateHoopGeometry(h, dt) {
-  const { H, BALL_R } = state.view;
   h.rimW = computeRimWidth();
   if (state.run.bossType === 'moving') {
     h.motionTime += dt * 1.45;
     h.x = h.baseX;
-    h.y = h.baseY + Math.sin(h.motionTime) * Math.min(54, H * 0.065);
+    h.y = h.baseY + Math.sin(h.motionTime) * Math.min(54, WORLD_H * 0.065);
   } else {
     h.x = h.baseX;
     h.y = h.baseY;
@@ -81,8 +90,7 @@ export function spawnParticles(x, y, count, color, sMin, sMax, life = 0.55) {
 }
 
 function spawnCallout(text, x, y, color = '#FFFFFF', scale = 1, delay = 0) {
-  const { W } = state.view;
-  state.pools.callouts.push({ text, x: Math.max(82, Math.min(W - 82, x)), y, color, scale, delay, life: 1.1, maxLife: 1.1 });
+  state.pools.callouts.push({ text, x: Math.max(82, Math.min(WORLD_W - 82, x)), y, color, scale, delay, life: 1.1, maxLife: 1.1 });
 }
 
 function triggerShake(mag = 2.5, dur = 0.14) {
@@ -91,7 +99,6 @@ function triggerShake(mag = 2.5, dur = 0.14) {
 }
 
 function spawnPersistentRing(x, y, mult = 2) {
-  const { W, FLOOR_Y, BALL_R, RAINMAKER_Y } = state.view;
   const roundSpawnedRings = state.roundSpawnedRings;
 
   let activeCount = 0;
@@ -100,7 +107,7 @@ function spawnPersistentRing(x, y, mult = 2) {
   }
   if (activeCount >= 2) return;
 
-  const clampedX = Math.max(64, Math.min(W - 76, x));
+  const clampedX = Math.max(64, Math.min(WORLD_W - 76, x));
   const clampedY = Math.max(RAINMAKER_Y + 28, Math.min(FLOOR_Y - 90, y));
   roundSpawnedRings.push({
     x: clampedX, y: clampedY,
@@ -114,7 +121,6 @@ function spawnPersistentRing(x, y, mult = 2) {
 
 // 3-Arc Solvability Check on Spawn
 export function isBallSpotSolvable(sx, sy, baseType = (state.run.roundQueue[0] ? state.run.roundQueue[0].base : 'standard')) {
-  const { GRAVITY, CEILING_Y, BALL_R } = state.view;
   const { hoops, bumpers, blockers, glassPanes } = state.court;
 
   for (let i = 0; i < bumpers.length; i++) {
@@ -189,7 +195,6 @@ function collideCircle(ball, cx, cy, cr, restitution, onHit) {
 
 // Unified micro-integrator used by BOTH live physics AND Aiming Preview
 function integrateBallForces(b, dt, isPreview) {
-  const { GRAVITY, CEILING_Y } = state.view;
   const { lowGBubbles, portals, boostRings } = state.court;
   const run = state.run;
 
@@ -317,7 +322,6 @@ export function triggerRingCheck(b, prevX, prevY, ringList, isSpawned) {
 }
 
 function handleBallScored(ball, hoop, callbacks) {
-  const { RAINMAKER_Y } = state.view;
   const { hoops } = state.court;
   const run = state.run;
 
@@ -463,7 +467,6 @@ function handleBallScored(ball, hoop, callbacks) {
 }
 
 export function stepPhysics(dt, callbacks = {}) {
-  const { W, GRAVITY, FLOOR_Y } = state.view;
   const {
     hoops, bumpers, orbitBumpers, bouncePads, rings, blockers,
     glassPanes, switches, tetherPulses, lowGBubbles, portals, boostRings
@@ -513,7 +516,7 @@ export function stepPhysics(dt, callbacks = {}) {
       if (subwayTrain.timer <= 0) { subwayTrain.active = true; subwayTrain.x = -360; triggerShake(1.4, 0.7); }
     } else {
       subwayTrain.x += 540 * dt;
-      if (subwayTrain.x > W + 120) { subwayTrain.active = false; subwayTrain.timer = 6 + Math.random() * 5; }
+      if (subwayTrain.x > WORLD_W + 120) { subwayTrain.active = false; subwayTrain.timer = 6 + Math.random() * 5; }
     }
   }
 
@@ -759,10 +762,10 @@ export function stepPhysics(dt, callbacks = {}) {
       }
     }
 
-    if (b.x + b.r > W && b.vx > 0) {
+    if (b.x + b.r > WORLD_W && b.vx > 0) {
       if (b.base === 'super') {
-        b.x = W - b.r; b.vx = -b.vx * 0.95; b.bounces++; sound.playBumper(); sound.haptic(18);
-      } else if (b.x > W + b.r * 2) {
+        b.x = WORLD_W - b.r; b.vx = -b.vx * 0.95; b.bounces++; sound.playBumper(); sound.haptic(18);
+      } else if (b.x > WORLD_W + b.r * 2) {
         b.state = 'DONE';
       }
     }
@@ -854,7 +857,6 @@ export function stepPhysics(dt, callbacks = {}) {
  * LAUNCH & UNIFIED PHYSICS-STEPPED AIM PREVIEW
  * ========================================================================= */
 export function getLaunchVelocity(px, py, baseType) {
-  const { GRAVITY } = state.view;
   const baseScale = Math.sqrt(GRAVITY / 1550) * 7.65;
   const typeMult = baseType === 'heavy' ? 1.15 : 1.0;
   const powerMult = hasBoost('power_shot') ? 1.5 : 1.0;
@@ -863,7 +865,6 @@ export function getLaunchVelocity(px, py, baseType) {
 }
 
 export function computeAimPreview(origin, vx, vy, ballSpec) {
-  const { FLOOR_Y } = state.view;
   const sim = {
     base: ballSpec.base,
     ench: ballSpec.ench,

@@ -16,15 +16,13 @@ export const state = {
   muted: false,
 
   view: {
-    W: 0,
-    H: 0,
-    DPR: 1,
-    initialized: false,
-    GRAVITY: 1550,
-    FLOOR_Y: 600,
-    CEILING_Y: 92,
-    BALL_R: 17,
-    RAINMAKER_Y: 140
+    screenW: 0,
+    screenH: 0,
+    dpr: 1,
+    scale: 1,
+    offsetX: 0,
+    offsetY: 0,
+    initialized: false
   },
 
   render: {
