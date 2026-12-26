@@ -1364,20 +1364,23 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
     } else if (Math.abs(gAngle) === Math.PI / 4) {
       const variant = Math.floor(Math.random() * 3);
       if (variant === 0) {
-        gx = hoops[0].x - 14;
+        // Tight over-rim diagonal lid — anchored directly above hoop
+        gx = Math.min(hoops[0].x - 14, hoops[0].boardX - 28);
         gy = hoops[0].y - 46;
         gh = 84;
         hoopAnchor = true;
       } else if (variant === 1) {
-        gx = hoops[0].rimLeftX - 18;
-        gy = hoops[0].y - 22;
-        gh = 78;
-        hoopAnchor = true;
+        // Raised front-rim diagonal in the descending shot arc — stationary
+        gx = Math.min(hoops[0].rimLeftX - 26, hoops[0].boardX - 28);
+        gy = Math.max(CEILING_Y + 56, hoops[0].y - 54);
+        gh = 80;
+        hoopAnchor = false;
       } else {
+        // Out-in-front diagonal — stationary
         gx = hoops[0].rimLeftX - 78;
-        gy = hoops[0].y - 34;
+        gy = Math.max(CEILING_Y + 56, hoops[0].y - 34);
         gh = 82;
-        hoopAnchor = true;
+        hoopAnchor = false;
       }
       if (gAngle === -Math.PI / 4) {
         gx = Math.min(gx, hoops[0].boardX - 28);
@@ -1388,12 +1391,12 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
         gx = hoops[0].rimLeftX - 28;
         gy = hoops[0].y + 8;
         gh = 76;
-        hoopAnchor = true;
+        hoopAnchor = false;
       } else if (vMode < 0.65) {
         gx = hoops[0].rimLeftX - 24;
         gy = hoops[0].y + 42;
         gh = 70;
-        hoopAnchor = true;
+        hoopAnchor = false;
       } else {
         const isMidDivider = Math.random() < 0.5 && !zones.mid.used;
         const z = claimZone(isMidDivider ? ['mid', 'front'] : ['front', 'mid']);

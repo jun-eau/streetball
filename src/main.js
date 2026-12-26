@@ -203,6 +203,10 @@ function startNewRun() {
   run.playstyles = [];
   run.pureStreak = 0;
   run.makeStreak = 0;
+  run.bestStreak = 0;
+  run.runThrows = 0;
+  run.runScoredThrows = 0;
+  run.throwScored = false;
   run.riskRewards = {};
   run.riskDownsides = {};
   run.cleansedRisks = {};

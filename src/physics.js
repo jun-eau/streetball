@@ -577,7 +577,7 @@ function handleBallScored(ball, hoop, callbacks) {
 
   if ((hasRiskDownside('swish_only') || hasBossCounter('swish_only')) && !isSwish) {
     run.pureStreak = 0;
-    run.makeStreak = 0;
+    if (!run.throwScored) run.makeStreak = 0;
     logShot({
       ball: ball.base,
       isSuper: isSuperBall(ball.base),
@@ -595,6 +595,13 @@ function handleBallScored(ball, hoop, callbacks) {
     spawnCallout('RIM-IN: 0 PTS', hoop.x - 12, hoop.y - 28, '#FCA5A5', 1.0);
     return;
   }
+
+  if (!run.throwScored) {
+    run.throwScored = true;
+    run.runScoredThrows++;
+    if (run.makeStreak === 0) run.makeStreak = 1;
+  }
+  if (run.makeStreak > run.bestStreak) run.bestStreak = run.makeStreak;
 
   let base = isSwish ? 4 : 2;
   const tags = [{ text: isSwish ? 'SWISH +4' : 'MAKE +2', color: isSwish ? '#FFB84D' : '#FFFFFF' }];
@@ -1709,6 +1716,8 @@ export function launchBall(pullX, pullY, pullDist = Math.hypot(pullX, pullY)) {
   const vel = getLaunchVelocity(pullX, pullY, launched.base);
   state.readyBall = null;
   run.roundQueue.shift();
+  run.runThrows++;
+  run.throwScored = false;
   run.shotIndexInRound++;
   run.shotScoredCount = 0;
   run.shotRefunded = false;

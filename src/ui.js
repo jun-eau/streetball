@@ -62,12 +62,11 @@ let summaryKickerEl = null;
 let summaryScoreEl = null;
 let summarySubEl = null;
 let statRoundEl = null;
-let statBestEl = null;
-let statBestRunBadgeEl = null;
 let statBestShotEl = null;
 let statBestShotBadgeEl = null;
 let statBestShotSubEl = null;
-let statPerksEl = null;
+let statAccuracyEl = null;
+let statBestStreakEl = null;
 let summaryRackEl = null;
 let summaryPerksEl = null;
 let overtimeBtn = null;
@@ -252,12 +251,11 @@ export function initUI(handlers = {}) {
   summaryScoreEl = document.getElementById('summary-score');
   summarySubEl = document.getElementById('summary-sub');
   statRoundEl = document.getElementById('stat-round');
-  statBestEl = document.getElementById('stat-best');
-  statBestRunBadgeEl = document.getElementById('stat-best-run-badge');
   statBestShotEl = document.getElementById('stat-best-shot');
   statBestShotBadgeEl = document.getElementById('stat-best-shot-badge');
   statBestShotSubEl = document.getElementById('stat-best-shot-sub');
-  statPerksEl = document.getElementById('stat-perks');
+  statAccuracyEl = document.getElementById('stat-accuracy');
+  statBestStreakEl = document.getElementById('stat-best-streak');
   summaryRackEl = document.getElementById('summary-rack');
   summaryPerksEl = document.getElementById('summary-perks');
   overtimeBtn = document.getElementById('overtime-btn');
@@ -975,21 +973,30 @@ export function showSummaryOverlay(victory) {
   if (shareRunBtn) shareRunBtn.textContent = 'SHARE RUN';
   const run = state.run;
 
-  summaryKickerEl.textContent = victory ? 'GAUNTLET CONQUERED!' : 'OUT OF BALLS';
+  summaryKickerEl.textContent = victory ? 'GAUNTLET CONQUERED!' : (run.overtime ? 'OT ELIMINATED' : 'FINAL BUZZER');
   summaryKickerEl.classList.toggle('victory', victory);
   summaryScoreEl.textContent = fmtNum(run.totalScore);
-  summarySubEl.textContent = `BEST RUN: ${fmtNum(run.bestScore)}`;
+  if (run.isNewBestRun) {
+    summarySubEl.textContent = '★ NEW BEST RUN!';
+    summarySubEl.classList.add('new-best');
+  } else {
+    summarySubEl.textContent = `BEST RUN: ${fmtNum(run.bestScore)}`;
+    summarySubEl.classList.remove('new-best');
+  }
   statRoundEl.textContent = formatRoundLabel(run);
-  statBestEl.textContent = fmtNum(run.bestScore);
-  if (statBestRunBadgeEl) statBestRunBadgeEl.style.display = run.isNewBestRun ? 'inline-flex' : 'none';
   if (statBestShotEl) statBestShotEl.textContent = fmtNum(run.bestShot);
   if (statBestShotBadgeEl) statBestShotBadgeEl.style.display = run.isNewBestShot ? 'inline-flex' : 'none';
   if (statBestShotSubEl) {
     statBestShotSubEl.textContent = (!run.isNewBestShot && run.bestShotEver > 0) ? `ALL-TIME: ${fmtNum(run.bestShotEver)}` : '';
   }
-  const perkTotal = Object.values(run.perks).reduce((a, b) => a + b, 0);
-  const pactTotal = Object.keys(run.riskRewards).length;
-  statPerksEl.textContent = run.playstyles.length + perkTotal + pactTotal;
+  if (statAccuracyEl) {
+    statAccuracyEl.textContent = run.runThrows > 0
+      ? `🎯 ${Math.round((run.runScoredThrows / run.runThrows) * 100)}% ACC (${run.runScoredThrows}/${run.runThrows})`
+      : '🎯 — ACC';
+  }
+  if (statBestStreakEl) {
+    statBestStreakEl.textContent = `🔥 BEST STREAK: ${run.bestStreak || 0}`;
+  }
 
   overtimeBtn.classList.toggle('visible', victory);
 

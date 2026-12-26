@@ -1064,6 +1064,12 @@ html, body {
   margin-bottom: 16px;
 }
 
+.summary-sub.new-best {
+  color: #FACC15;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -1115,6 +1121,25 @@ html, body {
   font-size: 9.5px;
   font-weight: 700;
   color: rgba(253, 224, 71, 0.85);
+}
+
+.summary-fun-stats {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.fun-stat-pill {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 11px;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.78);
+  letter-spacing: 0.03em;
 }
 
 #summary-rack {
