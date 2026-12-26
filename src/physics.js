@@ -11,6 +11,7 @@ import {
   CEILING_Y,
   RAINMAKER_Y,
   GRAVITY,
+  FIXED_DT,
   MAX_PULL_PX,
   PARTICLE_POOL_SIZE,
   TRAIL_LEN
@@ -291,14 +292,26 @@ export function collideOBBCircle(bx, by, br, cx, cy, w, h, angle = 0) {
   };
 }
 
+export function getGlassPosAt(gp, tOffset = 0) {
+  if (gp.hoopAnchor && state.court.hoops.length > 0) {
+    return {
+      x: gp.x,
+      y: getHoopPosAt(state.court.hoops[0], tOffset).y + gp.relY
+    };
+  }
+  return { x: gp.x, y: gp.y };
+}
+
 export function getBlockerPosAt(bl, tOffset = 0) {
   const angle = bl.angle || 0;
   const baseX = bl.baseX !== undefined ? bl.baseX : bl.x;
-  const baseY = bl.baseY !== undefined ? bl.baseY : bl.y;
+  const anchorBaseY = (bl.hoopAnchor && state.court.hoops.length > 0)
+    ? (getHoopPosAt(state.court.hoops[0], tOffset).y + bl.baseRelY)
+    : (bl.baseY !== undefined ? bl.baseY : bl.y);
   const offset = Math.sin(bl.phase + tOffset * bl.speed) * bl.amp;
   return {
     x: baseX + offset * (-Math.sin(angle)),
-    y: baseY + offset * Math.cos(angle)
+    y: anchorBaseY + offset * Math.cos(angle)
   };
 }
 
@@ -369,7 +382,8 @@ function integrateBallForces(b, dt, isPreview, simCtx = null) {
   if (b.base === 'magnet' && b.magnetLocked && (isPreview || b.state === 'FLYING')) {
     const targetHoop = getActiveHoopForMagnet();
     if (targetHoop) {
-      const tx = targetHoop.x, ty = targetHoop.y - 6;
+      const hTarget = isPreview ? getHoopPosAt(targetHoop, simCtx ? simCtx.tOffset : 0) : targetHoop;
+      const tx = hTarget.x, ty = hTarget.y - 6;
       const isSuper = isSuperBall('magnet');
       const strength = isSuper ? 12.5 : 9.0;
       const desiredVx = (tx - b.x) * (isSuper ? 5.6 : 4.6);
@@ -394,7 +408,7 @@ function integrateBallForces(b, dt, isPreview, simCtx = null) {
       registerBounce(b);
       if (roofLvl > 0) {
         b.touchedCeiling = true;
-        if (roofLvl >= 3 && !isPreview) b.tempSmasher = true;
+        if (roofLvl >= 3) b.tempSmasher = true;
       }
       if (!isPreview) {
         run.ceilingPulse = 1.0;
@@ -416,7 +430,7 @@ function integrateBallForces(b, dt, isPreview, simCtx = null) {
           b.vx *= 1.15;
           if (hoops.length > 0 && hoops[0].x > b.x && b.vx < 0) b.vx = Math.abs(b.vx);
         }
-        if (roofLvl >= 3 && !isPreview) b.tempSmasher = true;
+        if (roofLvl >= 3) b.tempSmasher = true;
       }
       if (!isPreview) {
         registerBounce(b);
@@ -862,7 +876,8 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
     for (let gi = 0; gi < glassPanes.length; gi++) {
       const gp = glassPanes[gi];
       if (isBroken(gp)) continue;
-      if (collideOBBCircle(b.x, b.y, b.r, gp.x, gp.y, gp.w, gp.h, gp.angle || 0)) {
+      const gpPos = isPreview ? getGlassPosAt(gp, tOffset) : gp;
+      if (collideOBBCircle(b.x, b.y, b.r, gpPos.x, gpPos.y, gp.w, gp.h, gp.angle || 0)) {
         recordPhase(gp, b.x, b.y);
       }
     }
@@ -896,7 +911,8 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
     for (let gi = 0; gi < glassPanes.length; gi++) {
       const gp = glassPanes[gi];
       if (isBroken(gp)) continue;
-      const hit = collideOBBCircle(b.x, b.y, b.r, gp.x, gp.y, gp.w, gp.h, gp.angle || 0);
+      const gpPos = isPreview ? getGlassPosAt(gp, tOffset) : gp;
+      const hit = collideOBBCircle(b.x, b.y, b.r, gpPos.x, gpPos.y, gp.w, gp.h, gp.angle || 0);
       if (hit) {
         const passThrough = isGlassBlockerSmasher;
         if (isPreview) {
@@ -1139,15 +1155,23 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
     }
 
     if ((isPreview || b.state === 'FLYING') && !isCapped) {
-      if (b.y < ry && Math.abs(b.x - hx) <= h.rimW * 0.78) {
-        b.wasAboveRim = true;
-      }
-      const prevRy = isPreview ? getHoopPosAt(h, Math.max(0, tOffset - dt)).y : (h.prevRy ?? ry);
-      const prevRel = prevY - (prevRy + 6);
-      const currRel = b.y - (ry + 6);
       const gsLvl = getPlaystyleLevel('gravity_slam');
       const slamBonus = b.slamUsed ? (gsLvl >= 2 ? 6 : 3) : 0;
       const extraHalfW = softStacks * 2 + slamBonus;
+
+      // Per-hoop arm/disarm corridor
+      if (b.y < ry && Math.abs(b.x - hx) <= h.rimW * 0.5 + extraHalfW + 4) {
+        b.aboveRimHoopIdx = h.idx;
+      } else if (
+        b.aboveRimHoopIdx === h.idx &&
+        (Math.abs(b.x - hx) > h.rimW * 0.5 + extraHalfW + 6 || b.y > ry + 28 || (b.vy < 0 && b.y > ry))
+      ) {
+        b.aboveRimHoopIdx = -1;
+      }
+
+      const prevRy = isPreview ? getHoopPosAt(h, Math.max(0, tOffset - dt)).y : (h.prevRy ?? ry);
+      const prevRel = prevY - (prevRy + 6);
+      const currRel = b.y - (ry + 6);
 
       if (currRel > prevRel && prevRel <= 0 && currRel >= 0) {
         const t = -prevRel / (currRel - prevRel);
@@ -1157,11 +1181,12 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
           else handleBallScored(b, h, callbacks);
         }
       } else if (
-        b.wasAboveRim &&
+        b.aboveRimHoopIdx === h.idx &&
         b.vy > 0 &&
         b.y >= ry + 2 &&
-        b.y <= ry + 28 &&
-        Math.abs(b.x - hx) <= h.rimW * 0.5 + extraHalfW
+        b.y <= ry + 24 &&
+        Math.abs(b.x - hx) <= h.rimW * 0.5 + extraHalfW &&
+        Math.abs(prevX - hx) <= h.rimW * 0.5 + extraHalfW + 4
       ) {
         if (isPreview) simCtx.scored = true;
         else handleBallScored(b, h, callbacks);
@@ -1279,6 +1304,12 @@ export function stepPhysics(dt, callbacks = {}) {
     updateHoopGeometry(hoops[i], dt);
     if (hoops[i].swishFlash > 0) hoops[i].swishFlash = Math.max(0, hoops[i].swishFlash - dt);
   }
+  for (let i = 0; i < glassPanes.length; i++) {
+    const gp = glassPanes[i];
+    if (gp.hoopAnchor && !gp.broken && hoops.length > 0) {
+      gp.y = hoops[0].y + gp.relY;
+    }
+  }
   const particlePool = state.pools.particlePool;
   for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
     const p = particlePool[i];
@@ -1381,7 +1412,7 @@ export function stepPhysics(dt, callbacks = {}) {
           vy: b.vy + vyAdd,
           hasSplit: true,
           bounceCd: 0,
-          wasAboveRim: !!b.wasAboveRim,
+          aboveRimHoopIdx: b.aboveRimHoopIdx !== undefined ? b.aboveRimHoopIdx : -1,
           hasApex: !!b.hasApex,
           apexX: b.apexX,
           apexY: b.apexY,
@@ -1519,7 +1550,7 @@ export function computeAimPreview(origin, vx, vy, ballSpec) {
     floorBounces: 0,
     bounces: 0,
     bounceCd: 0,
-    wasAboveRim: false,
+    aboveRimHoopIdx: -1,
     magnetLocked: false,
     dropTriggered: false,
     portalCd: 0, boostCd: 0,
@@ -1539,12 +1570,12 @@ export function computeAimPreview(origin, vx, vy, ballSpec) {
     outOfBounds: false,
     stopped: false
   };
-  const simDt = 1 / 120;
+  const simDt = FIXED_DT;
   const isStraight = baseId === 'straight';
   const isLong = hasPerk('long_sight');
   const isShort = hasRiskDownside('short_aim');
-  const maxSteps = isStraight ? (isLong ? 180 : 55) : (isLong ? 240 : 180);
-  const pastApexLimit = isLong ? 70 : 0;
+  const maxSteps = isStraight ? (isLong ? 360 : 110) : (isLong ? 480 : 360);
+  const pastApexLimit = isLong ? 140 : 0;
   let apex = null, apexStep = -1, pastApexSteps = 0;
   let downwardBounceTail = -1;
   let straightBounceTail = -1;
@@ -1556,7 +1587,7 @@ export function computeAimPreview(origin, vx, vy, ballSpec) {
     const prevX = sim.x, prevY = sim.y, prevVy = sim.vy;
     const prevPortalCd = sim.portalCd;
     const prevBoostCd = sim.boostCd;
-    simCtx.tOffset = step * simDt;
+    simCtx.tOffset = (step + 1) * simDt;
     simCtx.bouncedThisStep = false;
     if (sim.bounceCd > 0) sim.bounceCd = Math.max(0, sim.bounceCd - simDt);
 
@@ -1581,8 +1612,8 @@ export function computeAimPreview(origin, vx, vy, ballSpec) {
     integrateBallForces(sim, simDt, true, simCtx);
     resolvePreviewableCollisions(sim, prevX, prevY, simDt, true, simCtx);
 
-    // Check Ring lock-ons after step >= 22 (matches 0.18s ring delay)
-    if (!noRings && step >= 22) {
+    // Check Ring lock-ons after step >= 44 (matches 0.18s ring delay at 240Hz)
+    if (!noRings && step >= 44) {
       for (let ri = 0; ri < rings.length; ri++) {
         const rg = rings[ri];
         if (rmLvl < 3 && rg.hit) continue;
@@ -1616,7 +1647,7 @@ export function computeAimPreview(origin, vx, vy, ballSpec) {
       apexStep = step;
     }
 
-    if (step % 4 === 0 || ended) {
+    if (step % 8 === 0 || ended) {
       points.push({ x: sim.x, y: sim.y, step });
     }
 
@@ -1625,7 +1656,7 @@ export function computeAimPreview(origin, vx, vy, ballSpec) {
     if (isStraight) {
       if (!isLong && !isShort) {
         if (simCtx.bouncedThisStep && straightBounceTail < 0) {
-          straightBounceTail = 24;
+          straightBounceTail = 48;
         } else if (straightBounceTail > 0) {
           straightBounceTail--;
           if (straightBounceTail === 0) break;
@@ -1643,7 +1674,7 @@ export function computeAimPreview(origin, vx, vy, ballSpec) {
       if (bouncedUp) {
         downwardBounceTail = -1;
       } else if (!apex && bouncedDown && downwardBounceTail < 0) {
-        downwardBounceTail = 26;
+        downwardBounceTail = 52;
       }
       if (apex) {
         break;

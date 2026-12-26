@@ -1143,14 +1143,57 @@ function registerFirstSightPill(toyKey, x, y) {
   run.activePills.push({ text: meta.pill, x: Math.max(66, Math.min(WORLD_W - 66, x)), y: Math.max(128, y) });
 }
 
-// Helper to place a Pinball Bumper with >= 95px spacing from all other bumpers
+function distToSegment(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1, dy = y2 - y1;
+  const l2 = dx * dx + dy * dy;
+  if (l2 === 0) return Math.hypot(px - x1, py - y1);
+  let t = ((px - x1) * dx + (py - y1) * dy) / l2;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+function isBumperPosClear(cx, cy, ignoreBumper = null) {
+  const { hoops, bumpers, blockers, glassPanes } = state.court;
+  for (let i = 0; i < bumpers.length; i++) {
+    const bp = bumpers[i];
+    if (bp === ignoreBumper || bp.broken) continue;
+    if (Math.hypot(cx - bp.x, cy - bp.y) < 95) return false;
+  }
+  for (let i = 0; i < blockers.length; i++) {
+    const bl = blockers[i];
+    if (bl.stunned) continue;
+    const angle = bl.angle || 0;
+    const axisX = -Math.sin(angle), axisY = Math.cos(angle);
+    const rbx = bl.baseX !== undefined ? bl.baseX : bl.x;
+    const rby = bl.baseY !== undefined ? bl.baseY : bl.y;
+    const halfRail = bl.amp + bl.h * 0.5;
+    if (distToSegment(cx, cy, rbx - halfRail * axisX, rby - halfRail * axisY, rbx + halfRail * axisX, rby + halfRail * axisY) < 72) {
+      return false;
+    }
+  }
+  for (let i = 0; i < glassPanes.length; i++) {
+    const gp = glassPanes[i];
+    if (gp.broken) continue;
+    const angle = gp.angle || 0;
+    const axisX = -Math.sin(angle), axisY = Math.cos(angle);
+    const halfH = gp.h * 0.5;
+    if (distToSegment(cx, cy, gp.x - halfH * axisX, gp.y - halfH * axisY, gp.x + halfH * axisX, gp.y + halfH * axisY) < 65) {
+      return false;
+    }
+  }
+  for (let i = 0; i < hoops.length; i++) {
+    const h = hoops[i];
+    if (Math.hypot(cx - h.x, cy - (h.y - 18)) < 70) return false;
+  }
+  return true;
+}
+
+// Helper to place a Pinball Bumper with full obstacle/rail/rim clearance
 function tryPlaceBumper(x, y, r = 19) {
   const { bumpers } = state.court;
   const cx = Math.max(WORLD_W * 0.30, Math.min(WORLD_W * 0.72, x));
   const cy = Math.max(RAINMAKER_Y + 42, Math.min(FLOOR_Y - 82, y));
-  for (let i = 0; i < bumpers.length; i++) {
-    if (Math.hypot(cx - bumpers[i].x, cy - bumpers[i].y) < 95) return false;
-  }
+  if (!isBumperPosClear(cx, cy)) return false;
   bumpers.push({ x: cx, y: cy, r, pulse: 0, broken: false });
   return true;
 }
@@ -1284,11 +1327,6 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
   if (!noRings && hasTwist('DOUBLE RINGS')) {
     rings.push({ x: WORLD_W * 0.44, y: Math.max(RAINMAKER_Y + 55, mainHoopY - 12), r: BALL_R * 1.7, hit: false, phase: 1.5, mult: ringMult });
   }
-  if (toys.includes('bumpers')) {
-    const z = claimZone(['mid', 'low', 'high']);
-    tryPlaceBumper(z.x, z.y, 19);
-    tryPlaceBumper(z.x + 64, z.y - 84, 18);
-  }
   if (toys.includes('pad') || hasTwist('BOUNCY FLOOR') || hasPlaystyle('alley_oop')) {
     const fullFloor = hasTwist('BOUNCY FLOOR') || hasPlaystyle('alley_oop');
     const px = fullFloor ? 10 : WORLD_W * 0.34;
@@ -1303,7 +1341,8 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
   const rotChance = run.roundNum >= 16 ? 0.65 : (run.roundNum >= 7 ? 0.45 : 0);
   const pickObstacleAngle = () => {
     if (Math.random() >= rotChance) return 0;
-    return Math.random() < 0.5 ? Math.PI / 4 : Math.PI / 2;
+    if (Math.random() < 0.5) return Math.PI / 2;
+    return Math.random() < 0.5 ? Math.PI / 4 : -Math.PI / 4;
   };
   const pickBlockerSpeed = () => {
     if (run.roundNum >= 16) return 2.35 + Math.random() * 0.35;
@@ -1311,28 +1350,37 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
     return 1.75 + Math.random() * 0.20;
   };
 
+  // Spawn glass and blockers BEFORE bumpers so bumper placement sees every rail and pane
   if (toys.includes('glass')) {
     const gAngle = pickObstacleAngle();
     let gx, gy, gw = 10, gh = 78;
+    let hoopAnchor = false;
     if (gAngle === Math.PI / 2) {
       // Horizontal lid tightly above hoop — must shatter to score
       gx = hoops[0].x - 4;
       gy = hoops[0].y - 34;
       gh = hoops[0].rimW + 18;
-    } else if (gAngle === Math.PI / 4) {
+      hoopAnchor = true;
+    } else if (Math.abs(gAngle) === Math.PI / 4) {
       const variant = Math.floor(Math.random() * 3);
       if (variant === 0) {
         gx = hoops[0].x - 14;
         gy = hoops[0].y - 46;
         gh = 84;
+        hoopAnchor = true;
       } else if (variant === 1) {
         gx = hoops[0].rimLeftX - 18;
         gy = hoops[0].y - 22;
         gh = 78;
+        hoopAnchor = true;
       } else {
         gx = hoops[0].rimLeftX - 78;
         gy = hoops[0].y - 34;
         gh = 82;
+        hoopAnchor = true;
+      }
+      if (gAngle === -Math.PI / 4) {
+        gx = Math.min(gx, hoops[0].boardX - 28);
       }
     } else {
       const vMode = Math.random();
@@ -1340,44 +1388,61 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
         gx = hoops[0].rimLeftX - 28;
         gy = hoops[0].y + 8;
         gh = 76;
+        hoopAnchor = true;
       } else if (vMode < 0.65) {
         gx = hoops[0].rimLeftX - 24;
         gy = hoops[0].y + 42;
         gh = 70;
+        hoopAnchor = true;
       } else {
         const isMidDivider = Math.random() < 0.5 && !zones.mid.used;
         const z = claimZone(isMidDivider ? ['mid', 'front'] : ['front', 'mid']);
         gx = z.x;
         gy = z.y;
         gh = 78;
+        hoopAnchor = false;
       }
     }
-    glassPanes.push({ x: gx, y: gy, w: gw, h: gh, angle: gAngle, broken: false });
+    const relY = hoopAnchor ? (gy - hoops[0].baseY) : 0;
+    glassPanes.push({ x: gx, y: gy, w: gw, h: gh, angle: gAngle, hoopAnchor, relY, broken: false });
     registerFirstSightPill('glass', gx, gy - 50);
   }
   if (toys.includes('blocker')) {
     const bAngle = pickObstacleAngle();
     const bSpeed = pickBlockerSpeed();
     let baseX, baseY, bw = 14, bh = 64, bAmp = 78;
+    let hoopAnchor = false;
     if (bAngle === Math.PI / 2) {
-      // Horizontal sliding hatch directly above hoop
-      baseX = Math.min(hoops[0].x - 38, WORLD_W - 110);
-      baseY = Math.max(CEILING_Y + 32, hoops[0].y - 46);
+      // Horizontal sliding hatch directly above hoop, clamped safely clear of backboard
       bh = 62;
-      bAmp = 76;
+      bAmp = 68;
+      const rightStopX = Math.min(hoops[0].x - 4, hoops[0].boardX - 6 - bh * 0.5);
+      baseX = rightStopX - bAmp;
+      baseY = Math.max(CEILING_Y + 32, hoops[0].y - 46);
+      hoopAnchor = true;
     } else if (bAngle === Math.PI / 4) {
-      // 45° diagonal sweeper in front-above rim
+      // +45° (/) diagonal sweeper in front-above rim
       baseX = hoops[0].rimLeftX - 46;
       baseY = Math.max(CEILING_Y + 74, Math.min(FLOOR_Y - 108, hoops[0].y - 38));
       bh = 64;
       bAmp = 74;
+      hoopAnchor = true;
+    } else if (bAngle === -Math.PI / 4) {
+      // -45° (\) opposite diagonal sweeper above/in front of rim
+      baseX = hoops[0].rimLeftX - 42;
+      baseY = Math.max(CEILING_Y + 74, Math.min(FLOOR_Y - 108, hoops[0].y - 44));
+      bh = 64;
+      bAmp = 68;
+      hoopAnchor = true;
     } else {
       const z = claimZone(['front', 'mid']);
       baseX = z.x;
       baseY = Math.max(CEILING_Y + 96, Math.min(FLOOR_Y - 108, z.y));
       bh = 64;
       bAmp = 78;
+      hoopAnchor = false;
     }
+    const baseRelY = hoopAnchor ? (baseY - hoops[0].baseY) : 0;
     blockers.push({
       baseX, baseY,
       x: baseX, y: baseY,
@@ -1386,8 +1451,20 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
       amp: bAmp,
       speed: bSpeed,
       phase: 0,
+      hoopAnchor,
+      baseRelY,
       stunned: false
     });
+  }
+  if (toys.includes('bumpers')) {
+    const radii = [19, 18];
+    for (let k = 0; k < radii.length; k++) {
+      for (let tries = 0; tries < 16; tries++) {
+        const bx = WORLD_W * (0.30 + Math.random() * 0.42);
+        const by = RAINMAKER_Y + 46 + Math.random() * (FLOOR_Y - 88 - (RAINMAKER_Y + 46));
+        if (tryPlaceBumper(bx, by, radii[k])) break;
+      }
+    }
   }
   if (toys.includes('shield')) {
     hoops[0].shielded = true;
@@ -1500,7 +1577,10 @@ export function pickBallSpawn(isSolvableFn = () => true) {
   for (let i = 0; i < bumpers.length; i++) {
     const bp = bumpers[i];
     if (!bp.broken && Math.hypot(sx - bp.x, sy - bp.y) < 110) {
-      bp.x = Math.min(WORLD_W * 0.68, bp.x + 48);
+      const newX = Math.min(WORLD_W * 0.68, bp.x + 48);
+      if (isBumperPosClear(newX, bp.y, bp)) {
+        bp.x = newX;
+      }
     }
   }
 
@@ -1526,7 +1606,7 @@ export function pickBallSpawn(isSolvableFn = () => true) {
     r,
     angle: 0, omega: 0,
     state: 'READY',
-    wasAboveRim: false,
+    aboveRimHoopIdx: -1,
     touchedRim: false,
     touchedBoard: false,
     touchedFloor: false,
@@ -2180,23 +2260,37 @@ function drawCourtToys(ctx, aimPreview = null) {
     }
   }
 
-  // Blockers (dashed guide rail + rotated floating barrier drone)
+  // Blockers (full-footprint dashed guide rail with end-caps + rotated floating barrier drone)
   for (let i = 0; i < blockers.length; i++) {
     const bl = blockers[i];
     if (bl.stunned) continue;
     const angle = bl.angle || 0;
     const axisX = -Math.sin(angle), axisY = Math.cos(angle);
+    const perpX = Math.cos(angle), perpY = Math.sin(angle);
     const rbx = bl.baseX !== undefined ? bl.baseX : bl.x;
-    const rby = bl.baseY !== undefined ? bl.baseY : bl.y;
+    const rby = (bl.hoopAnchor && hoops.length > 0)
+      ? (hoops[0].y + bl.baseRelY)
+      : (bl.baseY !== undefined ? bl.baseY : bl.y);
+    const halfRail = bl.amp + bl.h * 0.5;
+    const rx1 = rbx - halfRail * axisX, ry1 = rby - halfRail * axisY;
+    const rx2 = rbx + halfRail * axisX, ry2 = rby + halfRail * axisY;
     ctx.save();
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
     ctx.lineWidth = 2;
     ctx.setLineDash([5, 6]);
     ctx.beginPath();
-    ctx.moveTo(rbx - bl.amp * axisX, rby - bl.amp * axisY);
-    ctx.lineTo(rbx + bl.amp * axisX, rby + bl.amp * axisY);
+    ctx.moveTo(rx1, ry1);
+    ctx.lineTo(rx2, ry2);
     ctx.stroke();
     ctx.setLineDash([]);
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(rx1 - 5 * perpX, ry1 - 5 * perpY);
+    ctx.lineTo(rx1 + 5 * perpX, ry1 + 5 * perpY);
+    ctx.moveTo(rx2 - 5 * perpX, ry2 - 5 * perpY);
+    ctx.lineTo(rx2 + 5 * perpX, ry2 + 5 * perpY);
+    ctx.stroke();
     ctx.restore();
 
     const bx = -bl.w * 0.5, by = -bl.h * 0.5;
