@@ -6,6 +6,7 @@ import {
   BASE_BALLS,
   BALL_UPGRADES,
   BIOMES,
+  OT_BOSS_COUNTERS,
   TOY_META,
   WORLD_W,
   WORLD_H,
@@ -15,9 +16,10 @@ import {
   RAINMAKER_Y,
   GRAVITY,
   PARTICLE_POOL_SIZE,
-  TRAIL_LEN
+  TRAIL_LEN,
+  getTargetForRound
 } from './constants.js';
-import { state } from './state.js';
+import { state, getPlaystyleLevel, hasPlaystyle, isOnFire, hasBossCounter } from './state.js';
 
 function perkCount(id) { return state.run.perks[id] || 0; }
 function hasPerk(id) { return perkCount(id) > 0; }
@@ -413,17 +415,19 @@ export function bakeBackground(biomeIdx = state.run.biomeIdx) {
     });
   }
 
-  // Raised Rainmaker Zone Line (Top 17%)
-  bgCtx.save();
-  bgCtx.strokeStyle = 'rgba(253, 224, 71, 0.25)';
-  bgCtx.lineWidth = 1.2;
-  bgCtx.setLineDash([6, 8]);
-  bgCtx.beginPath(); bgCtx.moveTo(0, RAINMAKER_Y); bgCtx.lineTo(WORLD_W, RAINMAKER_Y); bgCtx.stroke();
-  bgCtx.setLineDash([]);
-  bgCtx.font = '800 9px -apple-system, BlinkMacSystemFont, sans-serif';
-  bgCtx.fillStyle = 'rgba(253, 224, 71, 0.55)';
-  bgCtx.fillText('RAINMAKER', 12, RAINMAKER_Y - 5);
-  bgCtx.restore();
+  // Raised Rainmaker Zone Line (Top 17%) — Unlocked via Rainmaker Playstyle
+  if (hasPlaystyle('rainmaker')) {
+    bgCtx.save();
+    bgCtx.strokeStyle = 'rgba(253, 224, 71, 0.28)';
+    bgCtx.lineWidth = 1.4;
+    bgCtx.setLineDash([6, 8]);
+    bgCtx.beginPath(); bgCtx.moveTo(0, RAINMAKER_Y); bgCtx.lineTo(WORLD_W, RAINMAKER_Y); bgCtx.stroke();
+    bgCtx.setLineDash([]);
+    bgCtx.font = '800 9px -apple-system, BlinkMacSystemFont, sans-serif';
+    bgCtx.fillStyle = 'rgba(253, 224, 71, 0.65)';
+    bgCtx.fillText('RAINMAKER', 12, RAINMAKER_Y - 5);
+    bgCtx.restore();
+  }
 
   // Court Floor
   if (biomeIdx === 4) {
@@ -482,12 +486,13 @@ function createHoop(baseX, baseY, idx = 0) {
   return h;
 }
 
-// Smooth balanced target curve so multiple archetypes push past R20+
-export function getTargetForRound(r) {
-  if (r === 1) return 10;
-  if (r === 2) return 14;
-  if (r <= 10) return 11 + r * 3;
-  return 42 + (r - 10) * 8;
+// Target curve lives in constants.js (Tier 0) — imported & re-exported here
+export { getTargetForRound };
+
+function bossStatusLabel(baseLabel) {
+  if (!state.run.bossCounter) return { text: baseLabel, dur: 2800 };
+  const def = OT_BOSS_COUNTERS.find(c => c.id === state.run.bossCounter);
+  return { text: def ? `${baseLabel} · ${def.name}` : baseLabel, dur: 3200 };
 }
 
 function registerFirstSightPill(toyKey, x, y) {
@@ -519,7 +524,7 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
   } = state.court;
 
   bakeBackground(run.biomeIdx);
-  run.targetScore = getTargetForRound(run.roundNum);
+  run.targetScore = Math.round(getTargetForRound(run.roundNum) * (run.roundTargetMult || 1));
 
   if (!preserveScore) {
     // Cap Carry Over at 50% of next round's goal
@@ -576,15 +581,24 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
     h0.twinLocked = (run.activeTwinIdx !== 0);
     h1.twinLocked = (run.activeTwinIdx !== 1);
     hoops.push(h0, h1);
-    if (onStatusPill) onStatusPill(run.overtime ? 'OT BOSS: TWIN RIMS' : 'FINAL BOSS: TWIN RIMS', 2800);
+    if (onStatusPill) {
+      const s = bossStatusLabel(run.overtime ? 'OT BOSS: TWIN RIMS' : 'FINAL BOSS: TWIN RIMS');
+      onStatusPill(s.text, s.dur);
+    }
   } else {
     hoops.push(createHoop(mainHoopX, mainHoopY, 0));
     if (run.bossType === 'orbit') {
       orbitBumpers.push({ angle: 0, dist: rimW * 0.72, r: 11 });
       orbitBumpers.push({ angle: Math.PI, dist: rimW * 0.72, r: 11 });
-      if (onStatusPill) onStatusPill(run.overtime ? 'OT BOSS: ORBITING GUARDS' : 'FINAL BOSS: ORBITING GUARDS', 2800);
+      if (onStatusPill) {
+        const s = bossStatusLabel(run.overtime ? 'OT BOSS: ORBITING GUARDS' : 'FINAL BOSS: ORBITING GUARDS');
+        onStatusPill(s.text, s.dur);
+      }
     } else if (run.bossType === 'shrink_portals') {
-      if (onStatusPill) onStatusPill(run.overtime ? 'OT BOSS: SHRINKER + PORTALS' : 'FINAL BOSS: SHRINKER + PORTALS', 2800);
+      if (onStatusPill) {
+        const s = bossStatusLabel(run.overtime ? 'OT BOSS: SHRINKER + PORTALS' : 'FINAL BOSS: SHRINKER + PORTALS');
+        onStatusPill(s.text, s.dur);
+      }
     } else if (run.bossType === 'moving') {
       if (onStatusPill) onStatusPill('MOVING HOOP', 2000);
     }
@@ -607,24 +621,35 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
   };
 
   const toys = run.activeToys;
-  if (toys.includes('roof') || hasBoost('bouncy_roof')) {
+  const rmLvl = getPlaystyleLevel('ring_master');
+  const ringMult = rmLvl === 3 ? 4 : (rmLvl === 2 ? 3 : (rmLvl === 1 ? 2.5 : 2));
+  const deadWalls = hasBossCounter('dead_walls');
+  const noRings = hasBossCounter('no_rings');
+
+  if (!deadWalls && (toys.includes('roof') || hasBoost('bouncy_roof') || hasPlaystyle('roof_shot'))) {
     run.hasBouncyCeiling = true;
-    registerFirstSightPill('roof', WORLD_W * 0.5, CEILING_Y + 26);
+    if (toys.includes('roof')) registerFirstSightPill('roof', WORLD_W * 0.5, CEILING_Y + 26);
   }
-  if (toys.includes('ring')) {
+  if (!noRings && toys.includes('ring')) {
     const z = claimZone(['high', 'mid']);
-    rings.push({ x: z.x, y: z.y, r: BALL_R * 1.75, hit: false, phase: 0, mult: 2 });
+    rings.push({ x: z.x, y: z.y, r: BALL_R * 1.75, hit: false, phase: 0, mult: ringMult });
   }
-  if (hasTwist('DOUBLE RINGS')) {
-    rings.push({ x: WORLD_W * 0.44, y: Math.max(RAINMAKER_Y + 55, mainHoopY - 12), r: BALL_R * 1.7, hit: false, phase: 1.5, mult: 2 });
+  if (!noRings && rmLvl >= 2) {
+    const z = claimZone(['mid', 'high']);
+    const rx = Math.max(WORLD_W * 0.36, Math.min(hoops[0].rimLeftX - 48, z.x + 22));
+    const ry = Math.max(RAINMAKER_Y + 48, Math.min(WORLD_H * 0.56, z.y));
+    rings.push({ x: rx, y: ry, r: BALL_R * 1.75, hit: false, phase: 0.9, mult: ringMult });
+  }
+  if (!noRings && hasTwist('DOUBLE RINGS')) {
+    rings.push({ x: WORLD_W * 0.44, y: Math.max(RAINMAKER_Y + 55, mainHoopY - 12), r: BALL_R * 1.7, hit: false, phase: 1.5, mult: ringMult });
   }
   if (toys.includes('bumpers')) {
     const z = claimZone(['mid', 'low', 'high']);
     tryPlaceBumper(z.x, z.y, 19);
     tryPlaceBumper(z.x + 64, z.y - 84, 18);
   }
-  if (toys.includes('pad') || hasTwist('BOUNCY FLOOR') || hasPerk('bouncy_floor')) {
-    const fullFloor = hasTwist('BOUNCY FLOOR') || hasPerk('bouncy_floor');
+  if (toys.includes('pad') || hasTwist('BOUNCY FLOOR') || hasPlaystyle('alley_oop')) {
+    const fullFloor = hasTwist('BOUNCY FLOOR') || hasPlaystyle('alley_oop');
     const px = fullFloor ? 10 : WORLD_W * 0.34;
     const pw = fullFloor ? WORLD_W - 20 : WORLD_W * 0.38;
     bouncePads.push({ x: px, w: pw, y: FLOOR_Y, pulse: 0 });
@@ -651,29 +676,53 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
     registerFirstSightPill('shield', z.x, z.y - 30);
   }
   if (toys.includes('lowg')) {
-    const z = claimZone(['mid', 'low']);
-    lowGBubbles.push({ x: z.x, y: z.y, r: 60, phase: 0 });
-    registerFirstSightPill('lowg', z.x, z.y - 70);
+    const z = claimZone(['mid', 'high']);
+    const gy = Math.min(z.y, WORLD_H * 0.60);
+    lowGBubbles.push({ x: z.x, y: gy, r: 60, phase: 0 });
+    registerFirstSightPill('lowg', z.x, gy - 70);
   }
   if (toys.includes('portals') || run.bossType === 'shrink_portals') {
-    const zIn = claimZone(['low', 'mid']);
-    const outX = Math.max(WORLD_W * 0.54, hoops[0].rimLeftX - 48);
-    const outY = Math.max(RAINMAKER_Y + 46, hoops[0].y - 84);
-    portals.push({ x: zIn.x, y: zIn.y, outX, outY, r: 24, phase: 0 });
-    registerFirstSightPill('portals', zIn.x, zIn.y - 36);
+    const inMinX = WORLD_W * 0.28, inMaxX = WORLD_W * 0.52;
+    const inMinY = WORLD_H * 0.34, inMaxY = WORLD_H * 0.56;
+    const outMinX = WORLD_W * 0.54;
+    const outMaxX = Math.max(outMinX, Math.min(WORLD_W * 0.78, hoops[0].rimLeftX - 42));
+    const outMinY = WORLD_H * 0.20, outMaxY = WORLD_H * 0.38;
+
+    let inX = inMinX, inY = inMaxY, outX = outMaxX, outY = outMinY;
+    for (let attempt = 0; attempt < 24; attempt++) {
+      const cxIn = inMinX + Math.random() * (inMaxX - inMinX);
+      const cyIn = inMinY + Math.random() * (inMaxY - inMinY);
+      const cxOut = outMinX + Math.random() * (outMaxX - outMinX);
+      const cyOut = outMinY + Math.random() * (outMaxY - outMinY);
+      if (Math.hypot(cxOut - cxIn, cyOut - cyIn) >= 110) {
+        inX = cxIn; inY = cyIn; outX = cxOut; outY = cyOut;
+        break;
+      }
+    }
+    if (Math.hypot(outX - inX, outY - inY) < 110) {
+      inX = inMinX;
+      inY = inMaxY;
+      outX = outMaxX;
+      outY = outMinY;
+    }
+
+    portals.push({ x: inX, y: inY, outX, outY, r: 24, phase: 0 });
+    registerFirstSightPill('portals', inX, inY - 36);
   }
   if (toys.includes('boost')) {
-    const z = claimZone(['mid', 'low', 'high']);
+    const z = claimZone(['mid', 'high']);
+    const by = Math.min(z.y, WORLD_H * 0.60);
     // Fun-first rule: always bias Boost Ring exit arrow toward hoop/backboard!
-    const aimAng = Math.atan2((hoops[0].y - 36) - z.y, (hoops[0].x + 12) - z.x);
-    boostRings.push({ x: z.x, y: z.y, r: 26, angle: aimAng, pulse: 0 });
-    registerFirstSightPill('boost', z.x, z.y - 38);
+    const aimAng = Math.atan2((hoops[0].y - 36) - by, (hoops[0].x + 12) - z.x);
+    boostRings.push({ x: z.x, y: by, r: 26, angle: aimAng, pulse: 0 });
+    registerFirstSightPill('boost', z.x, by - 38);
   }
 
-  // Pinball Pro adds spaced bumpers (cap 2 stacks -> max 4 extra, >= 95px spacing)
-  const pinStacks = perkCount('pinball_pro');
-  for (let k = 0; k < pinStacks * 2; k++) {
-    for (let tries = 0; tries < 10; tries++) {
+  // Pinball Wizard adds spaced bumpers (Lv1/Lv2: +2, Lv3: +3; >= 95px spacing)
+  const pwLvl = getPlaystyleLevel('pinball_wizard');
+  const pwCount = pwLvl >= 3 ? 3 : (pwLvl > 0 ? 2 : 0);
+  for (let k = 0; k < pwCount; k++) {
+    for (let tries = 0; tries < 14; tries++) {
       const bx = WORLD_W * (0.34 + Math.random() * 0.34);
       const by = RAINMAKER_Y + 55 + Math.random() * (FLOOR_Y - RAINMAKER_Y - 150);
       if (tryPlaceBumper(bx, by, 17)) break;
@@ -691,8 +740,8 @@ export function pickBallSpawn(isSolvableFn = () => true) {
   }
 
   const spec = run.roundQueue[0];
-  const minX = spec.base === 'heavy' ? WORLD_W * 0.24 : WORLD_W * 0.14;
-  const maxX = Math.min(WORLD_W * 0.44, hoops[0].rimLeftX - BALL_R * 4.2);
+  const minX = WORLD_W * 0.22;
+  const maxX = Math.min(WORLD_W * 0.46, hoops[0].rimLeftX - BALL_R * 4.2);
   const minY = spec.base === 'heavy' ? WORLD_H * 0.48 : WORLD_H * 0.50;
   const maxY = Math.min(FLOOR_Y - BALL_R * 2.5, WORLD_H * 0.70);
 
@@ -719,6 +768,10 @@ export function pickBallSpawn(isSolvableFn = () => true) {
     superEnch: !!spec.superEnch,
     superBase: !!spec.superBase,
     tempGhost: false,
+    tempSmasher: false,
+    hitLeftWall: false,
+    touchedCeiling: false,
+    hitRingRefs: [],
     x: sx, y: sy,
     vx: 0, vy: 0,
     r: BALL_R * rMult,
@@ -738,7 +791,6 @@ export function pickBallSpawn(isSolvableFn = () => true) {
     slamUsed: false,
     portalCd: 0,
     boostCd: 0,
-    enteredRim: {},
     trailBuf: createTrailBuffer(),
     trailHead: 0,
     trailCount: 0,
@@ -757,13 +809,29 @@ function drawCourtBackground(ctx, dt) {
 
   ctx.drawImage(bgCanvas, 0, 0, WORLD_W, WORLD_H);
 
+  // Glowing neon Left Wall strip (Wall Rider) or muted crimson dampener (Dead Walls)
+  const deadWalls = hasBossCounter('dead_walls');
+  if (hasPlaystyle('wall_rider')) {
+    if (deadWalls) {
+      ctx.fillStyle = 'rgba(185, 28, 28, 0.22)';
+      ctx.fillRect(0, CEILING_Y, 6, FLOOR_Y - CEILING_Y);
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.62)';
+      ctx.fillRect(0, CEILING_Y, 3, FLOOR_Y - CEILING_Y);
+    } else {
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
+      ctx.fillRect(0, CEILING_Y, 8, FLOOR_Y - CEILING_Y);
+      ctx.fillStyle = '#38BDF8';
+      ctx.fillRect(0, CEILING_Y, 3.5, FLOOR_Y - CEILING_Y);
+    }
+  }
+
   if (run.leftWallFlash.life > 0) {
     const a = run.leftWallFlash.life, gy = run.leftWallFlash.y;
     ctx.fillStyle = `rgba(56, 189, 248, ${a * 0.45})`;
     ctx.fillRect(0, gy - 52 * (1.3 - a * 0.3), 7, 104 * (1.3 - a * 0.3));
   }
 
-  // Bouncy Ceiling Strip
+  // Bouncy Ceiling Strip (or muted dashed red line when disabled by Dead Walls)
   if (run.hasBouncyCeiling) {
     const glowA = 0.25 + run.ceilingPulse * 0.4;
     ctx.fillStyle = `rgba(45, 212, 191, ${glowA})`;
@@ -771,6 +839,13 @@ function drawCourtBackground(ctx, dt) {
     ctx.fillStyle = run.ceilingPulse > 0 ? '#99F6E4' : '#2DD4BF';
     roundedRectPath(ctx, 10, CEILING_Y - 2, WORLD_W - 20, 5, 2.5);
     ctx.fill();
+  } else if (deadWalls && (hasPlaystyle('roof_shot') || hasBoost('bouncy_roof') || run.activeToys.includes('roof'))) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.6)';
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath(); ctx.moveTo(10, CEILING_Y); ctx.lineTo(WORLD_W - 10, CEILING_Y); ctx.stroke();
+    ctx.restore();
   }
 
   const bi = run.biomeIdx;
@@ -1027,6 +1102,12 @@ function drawHoopsBack(ctx) {
     ctx.strokeStyle = isHolo ? '#38BDF8' : '#CBD5E1'; ctx.lineWidth = 2;
     roundedRectPath(ctx, h.boardX, h.boardTop, 8, h.boardBottom - h.boardTop, 3);
     ctx.fill(); ctx.stroke();
+    if (hasPlaystyle('bank_shot_pro')) {
+      ctx.fillStyle = 'rgba(34, 211, 238, 0.34)';
+      ctx.fillRect(h.boardX - 5, h.y - BALL_R * 1.75, 11, BALL_R * 2.2);
+      ctx.strokeStyle = '#22D3EE'; ctx.lineWidth = 2;
+      ctx.strokeRect(h.boardX - 3, h.y - BALL_R * 1.55, 7, BALL_R * 1.8);
+    }
     ctx.fillStyle = isHolo ? '#38BDF8' : '#EF4444';
     ctx.fillRect(h.boardX - 1.5, h.y - BALL_R * 1.4, 3, BALL_R * 1.5);
     ctx.restore();
@@ -1037,7 +1118,7 @@ function drawHoopsFront(ctx) {
   const run = state.run;
   const { hoops } = state.court;
   const b = BIOMES[run.biomeIdx];
-  const onFire = run.streak >= 3;
+  const onFire = isOnFire();
   const isTwins = run.bossType === 'twins';
 
   for (let i = 0; i < hoops.length; i++) {
@@ -1075,7 +1156,7 @@ function drawHoopsFront(ctx) {
 function drawSingleBall(ctx, b) {
   const run = state.run;
   const isBlueFlame = b.ench === 'fire' && b.superEnch;
-  const isHot = b.ench === 'fire' || hasBoost('hot_rack') || run.streak >= 3;
+  const isHot = b.ench === 'fire' || hasBoost('hot_rack') || isOnFire();
 
   if ((b.state === 'FLYING' || b.state === 'SCORED') && b.trailCount > 0) {
     const startIdx = (b.trailHead - b.trailCount + TRAIL_LEN) % TRAIL_LEN;
@@ -1092,6 +1173,35 @@ function drawSingleBall(ctx, b) {
 
   ctx.save();
   ctx.translate(b.x, b.y);
+
+  // Visual tell: Pure Sniper golden crosshair ring on non-split balls
+  if (hasPlaystyle('pure_sniper') && !b.hasSplit && b.ench !== 'split' && (b.state === 'READY' || b.state === 'FLYING')) {
+    const cr = b.r + 7;
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.62)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, cr, 0, Math.PI * 2);
+    ctx.moveTo(-cr - 4, 0); ctx.lineTo(-cr + 3, 0);
+    ctx.moveTo(cr - 3, 0); ctx.lineTo(cr + 4, 0);
+    ctx.moveTo(0, -cr - 4); ctx.lineTo(0, -cr + 3);
+    ctx.moveTo(0, cr - 3); ctx.lineTo(0, cr + 4);
+    ctx.stroke();
+  }
+
+  // Visual tell: Gravity Slam cyan down-chevron under airborne slam-ready ball
+  if (hasPlaystyle('gravity_slam') && b.state === 'FLYING' && !b.slamUsed) {
+    const cy = b.r + 9 + Math.sin(run.clock * 10) * 2;
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-6, cy - 3);
+    ctx.lineTo(0, cy + 3);
+    ctx.lineTo(6, cy - 3);
+    ctx.stroke();
+  }
+
   if (b.base === 'ghost' || b.tempGhost) ctx.globalAlpha = 0.72;
 
   if (b.ench === 'magnet') {
@@ -1172,7 +1282,7 @@ function drawLivingApexAim(ctx, aimPreview) {
 
     if (aimPreview.apex) {
       const ap = aimPreview.apex;
-      const inRain = ap.y <= RAINMAKER_Y;
+      const inRain = hasPlaystyle('rainmaker') && ap.y <= RAINMAKER_Y;
       const s = 7 + Math.sin(run.clock * 8) * 1.5;
 
       if (readyBall.base === 'ring') {
@@ -1191,7 +1301,7 @@ function drawLivingApexAim(ctx, aimPreview) {
       ctx.restore();
 
       if (readyBall.ench === 'split') {
-        const g = GRAVITY * (readyBall.base === 'heavy' ? 1.5 : 1.0) * (hasTwist('LOW-G') ? 0.72 : 1.0);
+        const g = GRAVITY * (readyBall.base === 'heavy' ? 1.5 : 1.0) * (hasTwist('LOW-G') ? 0.72 : 1.0) * (hasBossCounter('heavy_air') ? 1.25 : 1.0);
         const wind = readyBall.base === 'heavy' ? 0 : run.windX;
         for (let k = 1; k <= 5; k++) {
           const dtF = k * 0.055;
@@ -1255,7 +1365,7 @@ function drawOnboardingHint(ctx) {
   const run = state.run;
   if (run.hasShotOnce || state.input.active || run.phase !== 'PLAYING' || !state.readyBall) return;
   const pulse = (Math.sin(run.clock * 3.2) + 1) * 0.5;
-  const bx = WORLD_W * 0.5, by = FLOOR_Y - 52, off = pulse * 32;
+  const bx = WORLD_W * 0.58, by = FLOOR_Y - 62, off = pulse * 32;
   ctx.save();
   ctx.globalAlpha = 0.82; ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 2;
   ctx.setLineDash([4, 4]);

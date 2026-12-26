@@ -1,5 +1,5 @@
 :root {
-  --court-w: 100vw;
+  --court-w: 100%;
   --court-h: 100dvh;
   --court-left: 0px;
   --court-top: 0px;
@@ -13,7 +13,7 @@
 html, body {
   margin: 0;
   padding: 0;
-  width: 100vw;
+  width: 100%;
   height: 100dvh;
   overflow: hidden;
   background-color: #070B16;
@@ -28,7 +28,7 @@ html, body {
 #game-canvas {
   position: fixed;
   inset: 0;
-  width: 100vw;
+  width: 100%;
   height: 100dvh;
   display: block;
   z-index: 1;
@@ -45,13 +45,20 @@ html, body {
   left: var(--court-left);
   width: var(--court-w);
   right: auto;
-  padding: max(12px, env(safe-area-inset-top)) 14px 0;
+  padding: max(10px, env(safe-area-inset-top)) 14px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.hud-top-bar {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
-  pointer-events: none;
-  z-index: 10;
+  width: 100%;
 }
 
 .hud-left {
@@ -109,6 +116,19 @@ html, body {
   display: block;
 }
 
+#overtime-tag.boss-rule {
+  color: #FCA5A5;
+  background: rgba(127, 29, 29, 0.72);
+  border: 1px solid rgba(245, 158, 11, 0.65);
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 9.5px;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.2;
+}
+
 .progress-wrap {
   position: relative;
   width: 100%;
@@ -150,11 +170,75 @@ html, body {
   letter-spacing: 0.02em;
 }
 
+#playstyles-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  width: 100%;
+}
+
+.ps-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 7px;
+  font-size: 10px;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.36);
+  background: rgba(10, 14, 28, 0.62);
+  border: 1px dashed rgba(255, 255, 255, 0.2);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.ps-slot.equipped {
+  justify-content: space-between;
+  color: #FEF08A;
+  background: rgba(30, 41, 59, 0.88);
+  border: 1px solid rgba(250, 204, 21, 0.68);
+}
+
+.ps-slot-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.ps-slot-icon {
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.ps-slot-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ps-level {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(250, 204, 21, 0.2);
+  color: #FDE047;
+  font-size: 8.5px;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+
 #perks-row {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  min-height: 18px;
+  min-height: 0;
 }
 
 .perk-chip {
@@ -246,28 +330,24 @@ html, body {
 }
 
 #status-pill {
-  position: fixed;
-  top: calc(var(--court-top) + 92px);
-  left: 50%;
-  transform: translateX(-50%) scale(0.85);
-  padding: 5px 14px;
+  display: none;
+  align-self: flex-start;
+  align-items: center;
+  padding: 3px 10px;
+  margin-top: 2px;
   border-radius: 999px;
   background: linear-gradient(135deg, rgba(255, 115, 35, 0.95), rgba(235, 50, 30, 0.95));
   color: #FFFFFF;
-  font-size: 12px;
+  font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  opacity: 0;
   pointer-events: none;
-  transition: opacity 0.2s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
-  z-index: 10;
   white-space: nowrap;
 }
 
 #status-pill.visible {
-  opacity: 1;
-  transform: translateX(-50%) scale(1);
+  display: inline-flex;
 }
 
 /* =========================================================================
@@ -376,6 +456,11 @@ html, body {
   background: linear-gradient(135deg, rgba(58, 44, 16, 0.97), rgba(24, 20, 14, 0.99));
 }
 
+.draft-card.playstyle-card {
+  border-color: rgba(245, 158, 11, 0.85);
+  background: linear-gradient(135deg, rgba(52, 34, 14, 0.98), rgba(20, 18, 36, 0.99));
+}
+
 .draft-card.crimson-card {
   border-color: rgba(239, 68, 68, 0.78);
   background: linear-gradient(135deg, rgba(74, 16, 24, 0.97), rgba(32, 10, 18, 0.99));
@@ -424,7 +509,26 @@ html, body {
 .draft-card.ball-card .draft-tag { color: #38BDF8; }
 .draft-card.boost-card .draft-tag { color: #2DD4BF; }
 .draft-card.gold-card .draft-tag { color: #FDE047; }
+.draft-card.playstyle-card .draft-tag { color: #FBBF24; }
 .draft-card.crimson-card .draft-tag { color: #FCA5A5; }
+
+.swap-cancel-btn {
+  width: 100%;
+  padding: 12px 16px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  background: rgba(15, 23, 42, 0.88);
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.swap-cancel-btn:active {
+  transform: scale(0.97);
+}
 
 .draft-name {
   font-size: clamp(15px, 4.2vw, 17px);
@@ -478,6 +582,7 @@ html, body {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  min-width: 0;
   border-radius: 19px;
   overflow: hidden;
   border: 1.5px solid rgba(255, 255, 255, 0.2);
@@ -497,28 +602,82 @@ html, body {
   transform: scale(0.97);
 }
 
+.fork-card.high-stakes {
+  border-color: rgba(245, 158, 11, 0.85);
+  background: linear-gradient(180deg, rgba(58, 22, 28, 0.97), rgba(18, 13, 30, 0.99));
+}
+
 .fork-top {
-  padding: 14px 12px 12px;
+  padding: 12px 11px 11px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(180deg, rgba(30, 41, 68, 0.92), rgba(19, 27, 48, 0.95));
+}
+
+.fork-card.high-stakes .fork-top {
+  background: linear-gradient(180deg, rgba(72, 20, 28, 0.95), rgba(38, 16, 26, 0.96));
+  border-bottom-color: rgba(245, 158, 11, 0.34);
+}
+
+.fork-biome-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #FFFFFF;
+  margin-bottom: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
 }
 
 .fork-court-name {
   font-size: 16px;
   font-weight: 900;
   color: #FFFFFF;
-  margin: 0 0 6px;
-  line-height: 1.15;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+  margin: 0 0 3px;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+
+.fork-goal-sub {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.65);
+  margin-bottom: 7px;
+}
+
+.fork-goal-sub.stakes {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.9), rgba(217, 119, 6, 0.9));
+  color: #FEF9C3;
+  letter-spacing: 0.06em;
+}
+
+.fork-obstacles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 .fork-obstacle {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 8px;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.42);
-  font-size: 12px;
+  gap: 4px;
+  max-width: 100%;
+  padding: 3px 7px;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.4);
+  font-size: 11px;
   font-weight: 800;
   color: #FFFFFF;
 }
@@ -626,7 +785,7 @@ html, body {
 
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 8px;
   margin-bottom: 14px;
 }
@@ -635,13 +794,30 @@ html, body {
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 13px;
-  padding: 10px 4px;
+  padding: 10px 8px;
+}
+
+.stat-val-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
 }
 
 .stat-val {
   font-size: 18px;
   font-weight: 900;
   color: #FFFFFF;
+}
+
+.stat-new-badge {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: linear-gradient(135deg, #FACC15, #F59E0B);
+  color: #111827;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
 }
 
 .stat-lbl {
@@ -651,6 +827,13 @@ html, body {
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color: rgba(255, 255, 255, 0.55);
+}
+
+.stat-sub {
+  margin-top: 2px;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: rgba(253, 224, 71, 0.85);
 }
 
 #summary-perks {
@@ -719,12 +902,6 @@ html, body {
     border-radius: 10px;
   }
 
-  #status-pill {
-    top: calc(var(--court-top) + 84px);
-    padding: 4px 12px;
-    font-size: 11px;
-  }
-
   #draft-overlay {
     padding: 12px 12px calc(env(safe-area-inset-bottom, 12px) + 14px);
   }
@@ -778,5 +955,154 @@ html, body {
   .overtime-btn {
     padding: 13px 16px;
     font-size: 15px;
+  }
+}
+
+/* =========================================================================
+ * NARROW-PHONE POLISH (e.g., Galaxy S22 360x780)
+ * ========================================================================= */
+@media (max-width: 380px) {
+  #hud {
+    padding: max(6px, env(safe-area-inset-top)) 10px 0;
+    gap: 4px;
+  }
+
+  .hud-top-bar {
+    gap: 8px;
+  }
+
+  .hud-controls {
+    gap: 5px;
+  }
+
+  .icon-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+
+  .icon-btn svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  #round-pill {
+    padding: 1px 6px;
+    font-size: 10px;
+  }
+
+  #court-name {
+    font-size: 11px;
+  }
+
+  .progress-wrap {
+    height: 20px;
+  }
+
+  #progress-text {
+    padding: 0 8px;
+    font-size: 11px;
+  }
+
+  .ps-slot {
+    height: 21px;
+    padding: 0 5px;
+    font-size: 9.5px;
+  }
+
+  .ps-slot-icon {
+    font-size: 10px;
+  }
+
+  .ps-level {
+    padding: 0 3px;
+    font-size: 8px;
+  }
+
+  #status-pill {
+    font-size: 9.5px;
+    padding: 2px 8px;
+  }
+
+  #draft-overlay {
+    padding: 12px 10px calc(env(safe-area-inset-bottom, 12px) + 14px);
+  }
+
+  .draft-cards {
+    gap: 9px;
+    width: 100%;
+  }
+
+  .draft-card {
+    padding: 12px 12px;
+    gap: 10px;
+    border-radius: 15px;
+  }
+
+  .draft-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    font-size: 20px;
+  }
+
+  .fork-grid {
+    gap: 8px;
+    width: 100%;
+  }
+
+  .fork-card {
+    min-width: 0;
+    border-radius: 16px;
+  }
+
+  .fork-top {
+    padding: 11px 10px 10px;
+  }
+
+  .fork-biome-pill {
+    font-size: 8.5px;
+    letter-spacing: 0.02em;
+    padding: 3px 6px;
+  }
+
+  .fork-court-name {
+    font-size: 14px;
+  }
+
+  .fork-obstacle {
+    max-width: 100%;
+    padding: 3px 6px;
+    font-size: 11px;
+  }
+
+  .fork-bottom {
+    padding: 10px 10px 11px;
+  }
+
+  .fork-reward-name {
+    font-size: 13.5px;
+  }
+
+  .fork-reward-desc {
+    font-size: 11.5px;
+  }
+
+  #gameover-overlay {
+    padding: 14px;
+  }
+
+  .summary-card {
+    width: 100%;
+    padding: 20px 14px 18px;
+    border-radius: 20px;
+  }
+
+  .stats-grid {
+    gap: 6px;
+  }
+
+  .stat-val {
+    font-size: 16px;
   }
 }

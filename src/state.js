@@ -72,19 +72,35 @@ export const state = {
   run: {
     roundNum: 1,
     targetScore: 10,
+    roundTargetMult: 1,
     biomeIdx: 0,
     biomeBag: [],
     toyCooldowns: {},
     activeToys: ['ring'],
     otTwists: [],
     bossType: null,
+    bossCounter: null,
+    lastBossCounter: null,
     roundScore: 0,
     carryoverPts: 0,
     totalScore: 0,
     bestScore: 0,
+    currentShotScore: 0,
+    bestShot: 0,
+    bestShotEver: (() => {
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          return parseInt(window.localStorage.getItem('ss_gauntlet_best_shot') || '0', 10) || 0;
+        }
+      } catch (_) {}
+      return 0;
+    })(),
+    isNewBestShot: false,
     persistentRack: [],
     roundQueue: [],
     perks: {},
+    playstyles: [],
+    pureStreak: 0,
     cleansedRisks: {},
     activeBoosts: [],
     streak: 0,
@@ -124,3 +140,21 @@ export const state = {
     inRainmakerPrev: false
   }
 };
+
+export function getPlaystyleLevel(id) {
+  const ps = state.run.playstyles.find(p => p.id === id);
+  return ps ? ps.level : 0;
+}
+
+export function hasPlaystyle(id) {
+  return getPlaystyleLevel(id) > 0;
+}
+
+export function isOnFire() {
+  const threshold = (state.run.perks['quick_fire'] || 0) > 0 ? 2 : 3;
+  return state.run.streak >= threshold;
+}
+
+export function hasBossCounter(id) {
+  return state.run.bossCounter === id;
+}

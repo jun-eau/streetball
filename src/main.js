@@ -6,9 +6,11 @@ import {
   BASE_BALLS,
   BALL_UPGRADES,
   CORE_PERKS,
+  PLAYSTYLES,
   RISK_REWARD_PERKS,
   TEMP_BOOSTS,
   OVERTIME_TWISTS,
+  OT_BOSS_COUNTERS,
   WORLD_W,
   WORLD_H,
   RAINMAKER_Y,
@@ -16,17 +18,19 @@ import {
   MAX_PULL_PX,
   DEAD_ZONE_PX,
   BEST_KEY,
+  BEST_SHOT_KEY,
   PARTICLE_POOL_SIZE,
-  TRAIL_LEN
+  TRAIL_LEN,
+  getTargetForRound,
+  isOvertimeBossRound
 } from './constants.js';
-import { state } from './state.js';
+import { state, getPlaystyleLevel, hasPlaystyle } from './state.js';
 import { sound } from './audio.js';
 import {
   initBiomeDeck,
   drawBiomeFromBag,
   initScenery,
   bakeBackground,
-  getTargetForRound,
   setupRound as courtSetupRound,
   pickBallSpawn,
   drawCourt,
@@ -84,6 +88,7 @@ state.render.ctx = ctx;
 
 const run = state.run;
 run.bestScore = parseInt(safeGet(BEST_KEY, '0'), 10) || 0;
+run.bestShotEver = parseInt(safeGet(BEST_SHOT_KEY, '0'), 10) || 0;
 
 const { callouts, shockwaves } = state.pools;
 const input = state.input;
@@ -95,18 +100,17 @@ function hasBoost(id) { return run.activeBoosts.some(b => b.id === id && b.round
 
 function addBoost(id, rounds) {
   const existing = run.activeBoosts.find(b => b.id === id);
-  if (existing) existing.roundsLeft += rounds;
-  else run.activeBoosts.push({ id, roundsLeft: rounds });
+  if (existing) existing.roundsLeft = Math.min(4, existing.roundsLeft + rounds);
+  else run.activeBoosts.push({ id, roundsLeft: Math.min(4, rounds) });
 }
 
 /* =========================================================================
  * RESILIENT VIEWPORT SIZING (DPR CAPPED AT 2)
  * ========================================================================= */
 function getViewportSize() {
-  const rect = canvas.getBoundingClientRect();
   return {
-    w: Math.round(rect.width || window.innerWidth || document.documentElement.clientWidth || 0),
-    h: Math.round(rect.height || window.innerHeight || document.documentElement.clientHeight || 0)
+    w: Math.round(document.documentElement.clientWidth || window.innerWidth || 0),
+    h: Math.round(document.documentElement.clientHeight || window.innerHeight || 0)
   };
 }
 
@@ -153,14 +157,20 @@ function syncViewportSize(force = false) {
 
 function startNewRun() {
   run.roundNum = 1;
+  run.roundTargetMult = 1;
   initBiomeDeck();
   run.toyCooldowns = {};
   run.activeToys = ['ring'];
   run.otTwists = [];
   run.bossType = null;
+  run.bossCounter = null;
+  run.lastBossCounter = null;
   run.roundScore = 0;
   run.carryoverPts = 0;
   run.totalScore = 0;
+  run.currentShotScore = 0;
+  run.bestShot = 0;
+  run.isNewBestShot = false;
   run.persistentRack = [
     { base: 'standard', ench: null, superEnch: false, superBase: false },
     { base: 'standard', ench: null, superEnch: false, superBase: false },
@@ -169,6 +179,8 @@ function startNewRun() {
     { base: 'standard', ench: null, superEnch: false, superBase: false }
   ];
   run.perks = {};
+  run.playstyles = [];
+  run.pureStreak = 0;
   run.cleansedRisks = {};
   run.activeBoosts = [];
   run.streak = 0;
@@ -200,24 +212,77 @@ function isPerkEligible(def) {
 function checkCombo(kind, id) {
   const hasBase = (b) => run.persistentRack.some(x => x.base === b);
   const hasEnch = (e) => run.persistentRack.some(x => x.ench === e);
-  if (kind === 'perk') {
-    if (id === 'pinball_pro' && (hasBase('super') || hasPerk('bouncy_floor'))) return true;
-    if (id === 'bouncy_floor' && (hasBase('super') || hasPerk('pinball_pro'))) return true;
-    if (id === 'high_arc_refund' && (hasBase('ring') || hasEnch('split'))) return true;
-    if (id === 'glass_bank' && (hasPerk('tiny_rim') || hasPerk('swish_only'))) return true;
-    if (id === 'swish_ring' && hasBase('ring')) return true;
-    if (id === 'left_wall_ghost' && hasBase('super')) return true;
+  if (kind === 'playstyle') {
+    if (id === 'pinball_wizard' && (hasBase('super') || hasPlaystyle('alley_oop'))) return true;
+    if (id === 'alley_oop' && (hasBase('super') || hasPlaystyle('pinball_wizard'))) return true;
+    if (id === 'rainmaker' && (hasBase('ring') || hasEnch('split') || hasPlaystyle('ring_master'))) return true;
+    if (id === 'bank_shot_pro' && (hasPerk('tiny_rim') || hasPerk('swish_only'))) return true;
+    if (id === 'ring_master' && (hasBase('ring') || hasEnch('split'))) return true;
+    if (id === 'wall_rider' && hasBase('super')) return true;
+    if (id === 'roof_shot' && (hasPlaystyle('pinball_wizard') || hasPerk('heavy_hitter'))) return true;
+    if (id === 'pure_sniper' && (hasPerk('tiny_rim') || hasPerk('swish_only') || hasPerk('quick_fire'))) return true;
+    if (id === 'gravity_slam' && hasPerk('heavy_hitter')) return true;
+  } else if (kind === 'perk') {
+    if (id === 'heavy_hitter' && (hasBase('heavy') || hasEnch('giant') || hasPlaystyle('roof_shot') || hasPlaystyle('gravity_slam'))) return true;
+    if (id === 'quick_fire' && (hasPlaystyle('pure_sniper') || hasPerk('tiny_rim'))) return true;
+    if (id === 'clutch_closer' && hasPerk('extra_ball')) return true;
   } else if (kind === 'ball') {
-    if (id === 'super' && (hasPerk('pinball_pro') || hasPerk('bouncy_floor'))) return true;
-    if (id === 'ring' && (hasPerk('swish_ring') || hasPerk('high_arc_refund'))) return true;
+    if (id === 'super' && (hasPlaystyle('pinball_wizard') || hasPlaystyle('alley_oop'))) return true;
+    if (id === 'ring' && (hasPlaystyle('ring_master') || hasPlaystyle('rainmaker'))) return true;
+    if (id === 'heavy' && hasPerk('heavy_hitter')) return true;
   } else if (kind === 'upgrade') {
-    if (id === 'split' && (hasBase('super') || hasBase('ring'))) return true;
-    if (id === 'fire' && hasPerk('tiny_rim')) return true;
+    if (id === 'split' && (hasBase('super') || hasBase('ring') || hasPlaystyle('ring_master'))) return true;
+    if (id === 'fire' && (hasPerk('tiny_rim') || hasPlaystyle('alley_oop'))) return true;
+    if (id === 'giant' && hasPerk('heavy_hitter')) return true;
   } else if (kind === 'boost') {
-    if (id === 'power_shot' && (hasPerk('left_wall_ghost') || hasBase('heavy'))) return true;
-    if (id === 'double_fever' && hasPerk('carry_over')) return true;
+    if (id === 'power_shot' && (hasPlaystyle('wall_rider') || hasBase('heavy'))) return true;
+    if (id === 'double_fever' && hasPlaystyle('overkill_bank')) return true;
   }
   return false;
+}
+
+function generatePlaystyleOffer(excludeId = null) {
+  const pool = PLAYSTYLES.filter(p => p.id !== excludeId && getPlaystyleLevel(p.id) < 3);
+  if (!pool.length) return generateCorePerkOffer(null);
+
+  const equippedUpgradable = pool.filter(p => getPlaystyleLevel(p.id) > 0);
+  const pickPool = (equippedUpgradable.length > 0 && Math.random() < 0.45) ? equippedUpgradable : pool;
+  const pick = pickPool[Math.floor(Math.random() * pickPool.length)];
+  const lvl = getPlaystyleLevel(pick.id);
+
+  if (lvl > 0) {
+    return {
+      kind: 'playstyle',
+      playstyleId: pick.id,
+      gold: true,
+      needsSwap: false,
+      icon: pick.icon,
+      tag: `PLAYSTYLE UPGRADE · LV.${lvl} → LV.${lvl + 1}`,
+      name: pick.name,
+      desc: pick.levels[lvl],
+      combo: checkCombo('playstyle', pick.id),
+      apply: () => {
+        const s = run.playstyles.find(x => x.id === pick.id);
+        if (s) s.level = Math.min(3, s.level + 1);
+      }
+    };
+  }
+
+  const full = run.playstyles.length >= 3;
+  return {
+    kind: 'playstyle',
+    playstyleId: pick.id,
+    gold: false,
+    needsSwap: full,
+    icon: pick.icon,
+    tag: full ? 'PLAYSTYLE · SWAP' : 'NEW PLAYSTYLE',
+    name: pick.name,
+    desc: pick.levels[0],
+    combo: checkCombo('playstyle', pick.id),
+    apply: () => {
+      if (run.playstyles.length < 3) run.playstyles.push({ id: pick.id, level: 1 });
+    }
+  };
 }
 
 function generateBallOrSuperOffer() {
@@ -384,26 +449,56 @@ function generateRiskRewardOffer() {
   };
 }
 
-function rollCourtToys(nextRound) {
-  const earlyPool = ['ring', 'bumpers', 'pad', 'roof', 'wind', 'glass'];
-  const latePool = ['blocker', 'shield', 'lowg', 'portals', 'boost'];
-  const fullPool = nextRound <= 4 ? [...earlyPool, 'blocker', 'lowg'] : [...earlyPool, ...latePool];
+function areToysCompatible(t1, t2) {
+  if ((t1 === 'portals' && t2 === 'bumpers') || (t1 === 'bumpers' && t2 === 'portals')) return false;
+  if ((t1 === 'shield' && t2 === 'blocker') || (t1 === 'blocker' && t2 === 'shield')) return false;
+  return true;
+}
 
-  let avail = fullPool.filter(t => (run.toyCooldowns[t] || 0) <= 0);
-  if (avail.length < 2) avail = [...fullPool];
-  avail.sort(() => Math.random() - 0.5);
+function rollStandardToys() {
+  const lightPool = ['ring', 'bumpers', 'pad', 'roof', 'wind', 'glass'];
+  let avail = lightPool.filter(t => (run.toyCooldowns[t] || 0) <= 0);
+  if (avail.length < 1) avail = [...lightPool];
+  return [avail[Math.floor(Math.random() * avail.length)]];
+}
 
-  const toys = [avail[0]];
-  if (nextRound >= 5) {
-    for (let i = 1; i < avail.length; i++) {
-      const cand = avail[i];
-      if ((toys[0] === 'portals' && cand === 'bumpers') || (toys[0] === 'bumpers' && cand === 'portals')) continue;
-      if ((toys[0] === 'shield' && cand === 'blocker') || (toys[0] === 'blocker' && cand === 'shield')) continue;
-      toys.push(cand);
-      break;
-    }
+function rollHighStakesToys(nextRound) {
+  const lightPool = ['ring', 'bumpers', 'pad', 'roof', 'wind', 'glass'];
+  const latePool = ['blocker', 'glass', 'lowg', 'portals', 'boost'];
+
+  let lateAvail = latePool.filter(t => (run.toyCooldowns[t] || 0) <= 0);
+  if (lateAvail.length < 1) lateAvail = [...latePool];
+  lateAvail.sort(() => Math.random() - 0.5);
+
+  const first = lateAvail[0];
+  const toys = [first];
+  const secondPool = [...lightPool, ...latePool].filter(t => t !== first && areToysCompatible(first, t));
+  let secondAvail = secondPool.filter(t => (run.toyCooldowns[t] || 0) <= 0);
+  if (secondAvail.length < 1) secondAvail = secondPool;
+
+  if (nextRound >= 5 || Math.random() < 0.65) {
+    if (secondAvail.length > 0) toys.push(secondAvail[Math.floor(Math.random() * secondAvail.length)]);
   }
   return toys;
+}
+
+function generateStandardReward() {
+  const r = Math.random();
+  if (r < 0.34) return generateCorePerkOffer(null);
+  if (r < 0.68) return generateBallOrSuperOffer();
+  return generateBoostOffer();
+}
+
+function generateHighStakesReward() {
+  if (run.roundNum >= 7 && Math.random() < 0.32) {
+    const cleanse = generateCleanseOffer();
+    if (cleanse) return cleanse;
+    return generateBallOrSuperOffer();
+  }
+  if (Math.random() < 0.58) return generatePlaystyleOffer(null);
+  const rrPool = RISK_REWARD_PERKS.filter(p => isPerkEligible(p));
+  if (rrPool.length > 0) return generateRiskRewardOffer();
+  return generatePlaystyleOffer(null);
 }
 
 function tickBoostsAndCooldowns() {
@@ -438,9 +533,13 @@ function triggerRoundClear() {
     }
   }
 
-  if (hasPerk('carry_over') && run.roundScore > run.targetScore) {
+  const obLvl = getPlaystyleLevel('overkill_bank');
+  if (obLvl > 0 && run.roundScore > run.targetScore) {
     const nextTarget = getTargetForRound(run.roundNum + 1);
-    run.carryoverPts = Math.min(run.roundScore - run.targetScore, Math.floor(nextTarget * 0.5));
+    const excess = run.roundScore - run.targetScore;
+    const interestMult = obLvl === 3 ? 1.25 : (obLvl === 2 ? 1.10 : 1.0);
+    const capRatio = obLvl === 3 ? 0.75 : (obLvl === 2 ? 0.60 : 0.40);
+    run.carryoverPts = Math.min(Math.round(excess * interestMult), Math.floor(nextTarget * capRatio));
   } else {
     run.carryoverPts = 0;
   }
@@ -464,8 +563,12 @@ function triggerRoundClear() {
   const isRouteFork = (run.roundNum % 2 === 0);
 
   if (!isRouteFork) {
+    const forcePlaystyle = (run.roundNum === 1 || run.roundNum === 3);
+    const offerPlaystyle = forcePlaystyle || Math.random() < 0.55;
     const c1 = generateBallOrSuperOffer();
-    const c2 = Math.random() < 0.42 ? generateBoostOffer() : generateCorePerkOffer(null);
+    const c2 = offerPlaystyle
+      ? generatePlaystyleOffer(null)
+      : (Math.random() < 0.42 ? generateBoostOffer() : generateCorePerkOffer(null));
     let c3 = null;
     if (run.roundNum >= 7 && Math.random() < 0.35) c3 = generateCleanseOffer();
     if (!c3) c3 = Math.random() < 0.5 ? generateRiskRewardOffer() : generateCorePerkOffer(c2.perk ? c2.perk.id : null);
@@ -473,24 +576,34 @@ function triggerRoundClear() {
   } else {
     const bIdx1 = drawBiomeFromBag(-1);
     const bIdx2 = drawBiomeFromBag(bIdx1);
-    const forks = [bIdx1, bIdx2].map((biomeIdx, f) => {
-      const toys = rollCourtToys(nextRound);
-      const reward = f === 0
-        ? (Math.random() < 0.45 ? generateBoostOffer() : generateBallOrSuperOffer())
-        : (Math.random() < 0.42 ? generateRiskRewardOffer() : generateCorePerkOffer(null));
-      const otherBiomeIdx = f === 0 ? bIdx2 : bIdx1;
-      return { biomeIdx, otherBiomeIdx, toys, reward };
-    });
-    showRouteForkOverlay(kicker, 'NEXT COURT', forks, nextRound);
+    const standardFork = {
+      tier: 'standard',
+      biomeIdx: bIdx1,
+      otherBiomeIdx: bIdx2,
+      toys: rollStandardToys(),
+      targetMult: 1,
+      reward: generateStandardReward()
+    };
+    const highStakesFork = {
+      tier: 'high',
+      biomeIdx: bIdx2,
+      otherBiomeIdx: bIdx1,
+      toys: rollHighStakesToys(nextRound),
+      targetMult: 1.25,
+      reward: generateHighStakesReward()
+    };
+    showRouteForkOverlay(kicker, 'NEXT COURT', [standardFork, highStakesFork], nextRound);
   }
 }
 
-function advanceToNextRound(nextRound, nextBiomeIdx, nextToys) {
+function advanceToNextRound(nextRound, nextBiomeIdx, nextToys, targetMult = 1) {
   hideOverlays();
   run.roundNum = nextRound;
+  run.roundTargetMult = targetMult;
   run.biomeIdx = nextBiomeIdx;
 
-  if (run.overtime) {
+  const isOtBoss = isOvertimeBossRound(nextRound);
+  if (run.overtime && !isOtBoss) {
     const shuf = [...OVERTIME_TWISTS].sort(() => Math.random() - 0.5);
     run.otTwists = [shuf[0], shuf[1]];
   } else {
@@ -500,16 +613,27 @@ function advanceToNextRound(nextRound, nextBiomeIdx, nextToys) {
   if (nextRound === 2) {
     run.activeToys = ['ring'];
     run.bossType = 'moving';
+    run.bossCounter = null;
   } else if (nextRound === 10) {
     const bosses = ['twins', 'orbit', 'shrink_portals'];
     run.bossType = bosses[Math.floor(Math.random() * bosses.length)];
+    run.bossCounter = null;
     run.activeToys = run.bossType === 'shrink_portals' ? ['portals'] : [];
-  } else if (nextRound >= 13 && (nextRound - 10) % 3 === 0) {
+  } else if (isOtBoss) {
     const bosses = ['twins', 'orbit', 'shrink_portals'];
     run.bossType = bosses[Math.floor(Math.random() * bosses.length)];
-    run.activeToys = run.bossType === 'shrink_portals' ? ['portals', 'roof'] : ['wind'];
+    const pool = OT_BOSS_COUNTERS.filter(c => c.id !== run.lastBossCounter);
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    run.bossCounter = pick.id;
+    run.lastBossCounter = pick.id;
+    if (run.bossType === 'shrink_portals') {
+      run.activeToys = pick.id === 'dead_walls' ? ['portals'] : ['portals', 'roof'];
+    } else {
+      run.activeToys = ['wind'];
+    }
   } else {
     run.bossType = null;
+    run.bossCounter = null;
     if (nextToys) run.activeToys = nextToys;
   }
   setupRound(false);
@@ -523,19 +647,28 @@ initUI({
     offer.apply();
     advanceToNextRound(nextRound, run.biomeIdx, null);
   },
+  onSwapPlaystyle: (slotIdx, offer, nextRound) => {
+    run.playstyles[slotIdx] = { id: offer.playstyleId, level: 1 };
+    advanceToNextRound(nextRound, run.biomeIdx, null);
+  },
   onPickRoute: (fork, nextRound) => {
     fork.reward.apply();
     if (!run.biomeBag.includes(fork.otherBiomeIdx)) run.biomeBag.push(fork.otherBiomeIdx);
-    advanceToNextRound(nextRound, fork.biomeIdx, fork.toys);
+    advanceToNextRound(nextRound, fork.biomeIdx, fork.toys, fork.targetMult || 1);
+  },
+  onSwapRoute: (slotIdx, fork, nextRound) => {
+    run.playstyles[slotIdx] = { id: fork.reward.playstyleId, level: 1 };
+    if (!run.biomeBag.includes(fork.otherBiomeIdx)) run.biomeBag.push(fork.otherBiomeIdx);
+    advanceToNextRound(nextRound, fork.biomeIdx, fork.toys, fork.targetMult || 1);
   },
   onRestart: () => {
     startNewRun();
   },
   onOvertime: () => {
     run.overtime = true;
-    const toys = rollCourtToys(11);
+    const toys = rollHighStakesToys(11);
     const nextBiome = drawBiomeFromBag(-1);
-    advanceToNextRound(11, nextBiome, toys);
+    advanceToNextRound(11, nextBiome, toys, 1);
   },
   onToggleMute: () => {
     sound.muted = !sound.muted;
@@ -548,6 +681,7 @@ initUI({
 const physicsCallbacks = {
   onHUDUpdate: () => updateHUD(),
   onSaveBest: (best) => safeSet(BEST_KEY, best),
+  onSaveBestShot: (bestShot) => safeSet(BEST_SHOT_KEY, bestShot),
   onRoundClear: () => triggerRoundClear(),
   onGameOver: () => showSummaryOverlay(false),
   onSpawnNextBall: () => pickBallSpawn(isBallSpotSolvable)
@@ -569,9 +703,9 @@ function updateAim(x, y) {
   input.valid = dist >= DEAD_ZONE_PX;
 
   if (input.valid && state.readyBall) {
-    const vel = getLaunchVelocity(dx, dy, state.readyBall.base);
+    const vel = getLaunchVelocity(dx, dy, state.readyBall.base, state.readyBall.ench);
     const sim = computeAimPreview(state.readyBall, vel.vx, vel.vy, state.readyBall);
-    const inRain = sim.apex && sim.apex.y <= RAINMAKER_Y;
+    const inRain = hasPlaystyle('rainmaker') && sim.apex && sim.apex.y <= RAINMAKER_Y;
     if (inRain && !input.inRainmakerPrev) {
       sound.playRainmakerTick();
       sound.haptic(10);
@@ -585,7 +719,7 @@ function beginAim(id, x, y) {
   if (run.phase !== 'PLAYING') return;
   if (y < 88) return;
 
-  if (!state.readyBall && hasPerk('tap_to_drop')) {
+  if (!state.readyBall && hasPlaystyle('gravity_slam')) {
     triggerTapToDrop();
     return;
   }
@@ -714,7 +848,7 @@ function loop(ts) {
 
   let aimPreview = null;
   if (input.active && input.valid && state.readyBall) {
-    const vel = getLaunchVelocity(input.pullX, input.pullY, state.readyBall.base);
+    const vel = getLaunchVelocity(input.pullX, input.pullY, state.readyBall.base, state.readyBall.ench);
     aimPreview = computeAimPreview(state.readyBall, vel.vx, vel.vy, state.readyBall);
   }
   drawCourt(frameDt);

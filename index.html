@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Sunset Streetball: Gauntlet v2.2</title>
+  <title>Sunset Streetball: Gauntlet v3</title>
   <meta name="theme-color" content="#0B1021" />
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
@@ -14,46 +14,49 @@
 
   <!-- Minimalist Safe-Area Top HUD -->
   <div id="hud">
-    <div class="hud-left">
-      <div class="hud-top-row">
-        <span id="round-pill">R1/10</span>
-        <span id="court-name">SUNSET STREETBALL</span>
-      </div>
-      <div id="overtime-tag">OVERTIME TWIST</div>
-      <div class="progress-wrap">
-        <div id="progress-fill"></div>
-        <div id="progress-text">
-          <span id="progress-score">0 / 10</span>
-          <span id="total-score-lbl">TOT 0</span>
+    <div class="hud-top-bar">
+      <div class="hud-left">
+        <div class="hud-top-row">
+          <span id="round-pill">R1/10</span>
+          <span id="court-name">SUNSET STREETBALL</span>
+        </div>
+        <div id="overtime-tag">OVERTIME TWIST</div>
+        <div class="progress-wrap">
+          <div id="progress-fill"></div>
+          <div id="progress-text">
+            <span id="progress-score">0 / 10</span>
+            <span id="total-score-lbl">TOT 0</span>
+          </div>
         </div>
       </div>
-      <div id="perks-row"></div>
+
+      <div class="hud-controls">
+        <button id="mute-btn" class="icon-btn" aria-label="Toggle Sound & Haptics">
+          <svg id="icon-sound-on" viewBox="0 0 24 24">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+          <svg id="icon-sound-off" viewBox="0 0 24 24" style="display:none;">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+          </svg>
+        </button>
+        <button id="restart-btn" class="icon-btn" aria-label="Restart Run">
+          <svg viewBox="0 0 24 24">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+            <path d="M3 3v5h5"></path>
+          </svg>
+        </button>
+      </div>
     </div>
 
-    <div class="hud-controls">
-      <button id="mute-btn" class="icon-btn" aria-label="Toggle Sound & Haptics">
-        <svg id="icon-sound-on" viewBox="0 0 24 24">
-          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-          <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-          <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
-        </svg>
-        <svg id="icon-sound-off" viewBox="0 0 24 24" style="display:none;">
-          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-          <line x1="23" y1="9" x2="17" y2="15"></line>
-          <line x1="17" y1="9" x2="23" y2="15"></line>
-        </svg>
-      </button>
-      <button id="restart-btn" class="icon-btn" aria-label="Restart Run">
-        <svg viewBox="0 0 24 24">
-          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
-          <path d="M3 3v5h5"></path>
-        </svg>
-      </button>
-    </div>
+    <div id="playstyles-row"></div>
+    <div id="perks-row"></div>
+    <!-- On Fire / Boss Status Pill (normal flow below perks-row) -->
+    <div id="status-pill">ON FIRE • x2</div>
   </div>
-
-  <!-- On Fire / Boss Status Pill -->
-  <div id="status-pill">ON FIRE • x2</div>
 
   <!-- 1-Tap Draft / 2-Card NEXT COURT Fork Overlay -->
   <div id="draft-overlay">
@@ -78,11 +81,19 @@
         </div>
         <div class="stat-box">
           <div id="stat-best" class="stat-val">0</div>
-          <div class="stat-lbl">Best</div>
+          <div class="stat-lbl">Best Run</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-val-row">
+            <span id="stat-best-shot" class="stat-val">0</span>
+            <span id="stat-best-shot-badge" class="stat-new-badge" style="display:none;">NEW!</span>
+          </div>
+          <div class="stat-lbl">Best Shot</div>
+          <div id="stat-best-shot-sub" class="stat-sub"></div>
         </div>
         <div class="stat-box">
           <div id="stat-perks" class="stat-val">0</div>
-          <div class="stat-lbl">Perks</div>
+          <div class="stat-lbl">Build</div>
         </div>
       </div>
 

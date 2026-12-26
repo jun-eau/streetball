@@ -18,18 +18,116 @@ export const BALL_UPGRADES = {
   giant:  { id: 'giant',  name: 'Giant',  superName: 'Titan',         icon: '☄️', color: '#F43F5E', verb: 'is huge and smashes glass & blockers.', superDesc: '1.5x size, shatters 2 bumpers + heavy net whip!' }
 };
 
+export const PLAYSTYLES = [
+  {
+    id: 'rainmaker',
+    name: 'Rainmaker',
+    icon: '🌧️',
+    levels: [
+      'Unlocks gold sky line; high-arc makes +5 & x2.',
+      'x2.5 + high-arc Swish refunds ball.',
+      'x3 + refunds ball & spawns x2 Ring.'
+    ]
+  },
+  {
+    id: 'wall_rider',
+    name: 'Wall Rider',
+    icon: '🧱',
+    levels: [
+      'Unlocks Left Wall bounce + x1.5.',
+      'Left-wall hit turns ball Ghost + x2.',
+      'Ghost + x2.5 + super-bouncy left wall (0.95).'
+    ]
+  },
+  {
+    id: 'alley_oop',
+    name: 'Alley-Oop',
+    icon: '🤸',
+    levels: [
+      'Whole floor is a spring pad; floor bounces keep Fire & grant x2.',
+      'x2.5 + higher floor launch.',
+      'x3.5 + floor bounce arcs toward rim.'
+    ]
+  },
+  {
+    id: 'pure_sniper',
+    name: 'Pure Sniper',
+    icon: '🎯',
+    levels: [
+      'Zero-bounce non-split Swishes stack +0.5x streak (max x3).',
+      'Max x4.5 streak.',
+      'Max x6 + every 3rd Pure Swish refunds ball.'
+    ]
+  },
+  {
+    id: 'pinball_wizard',
+    name: 'Pinball Wizard',
+    icon: '⚡',
+    levels: [
+      '+2 spaced bumpers; +4 pts & +0.5x per bounce.',
+      '+6 pts & +0.75x per bounce.',
+      '+3 bumpers; +8 pts & +1x per bounce.'
+    ]
+  },
+  {
+    id: 'bank_shot_pro',
+    name: 'Bank Shot Pro',
+    icon: '🪟',
+    levels: [
+      'Backboard banks count as Swishes + x2.',
+      'x2.5 + softer forgiving backboard.',
+      'x3.5 + bank makes spawn x2 Ring.'
+    ]
+  },
+  {
+    id: 'roof_shot',
+    name: 'Roof Shot',
+    icon: '🌈',
+    levels: [
+      'Permanent Bouncy Ceiling; roof banks x2.',
+      'x2.5 + ceiling speed boost toward rim.',
+      'x3.5 + roof hit turns ball into blocker/glass smasher.'
+    ]
+  },
+  {
+    id: 'ring_master',
+    name: 'Ring Master',
+    icon: '🔔',
+    levels: [
+      'Swishes spawn x2 Ring; all Rings x2.5.',
+      '+1 starting Ring per round; Rings x3.',
+      '+1 Ring; Rings x4 & stay active for Split shots.'
+    ]
+  },
+  {
+    id: 'overkill_bank',
+    name: 'Overkill Bank',
+    icon: '🏦',
+    levels: [
+      'Extra points carry over (cap 40% of next goal).',
+      'Cap 60% + 10% interest.',
+      'Cap 75% + 25% interest.'
+    ]
+  },
+  {
+    id: 'gravity_slam',
+    name: 'Gravity Slam',
+    icon: '⬇️',
+    levels: [
+      'Tap mid-air to slam down; slammed makes x2.',
+      'x2.5 + slams smash glass & blockers.',
+      'x3.5 + slam nudges airborne balls toward rim.'
+    ]
+  }
+];
+
 export const CORE_PERKS = [
-  { id: 'long_sight',      maxStacks: 1, incompatibleWith: ['short_aim'], gold: true,  name: 'Long Sight',      icon: '🔭', desc: 'Doubles your aiming line length.' },
-  { id: 'carry_over',      maxStacks: 1, incompatibleWith: [],            gold: true,  name: 'Carry Over',      icon: '🏦', desc: 'Extra points carry over (up to 50% of next goal).' },
-  { id: 'left_wall_ghost', maxStacks: 1, incompatibleWith: [],            gold: true,  name: 'Left-Wall Ghost', icon: '👻', desc: 'Left-wall bounce turns ball Ghost + x3.' },
-  { id: 'glass_bank',      maxStacks: 1, incompatibleWith: [],            gold: false, name: 'Glass Bank',      icon: '🪟', desc: 'Backboard bank shots count as Swishes.' },
-  { id: 'bouncy_floor',    maxStacks: 1, incompatibleWith: [],            gold: true,  name: 'Bouncy Floor',    icon: '🤸', desc: 'The whole floor becomes a trampoline.' },
-  { id: 'pinball_pro',     maxStacks: 2, incompatibleWith: [],            gold: false, name: 'Pinball Pro',     icon: '⚡', desc: '+2 Bumpers on every court. +4 pts per bounce.' },
-  { id: 'high_arc_refund', maxStacks: 1, incompatibleWith: [],            gold: false, name: 'High Arc Refund', icon: '🌧️', desc: 'Swish above the gold line refunds your ball.' },
-  { id: 'tap_to_drop',     maxStacks: 1, incompatibleWith: [],            gold: false, name: 'Tap to Drop',     icon: '⬇️', desc: 'Tap mid-air to slam the ball straight down.' },
-  { id: 'swish_ring',      maxStacks: 1, incompatibleWith: [],            gold: true,  name: 'Swish Ring',      icon: '🔔', desc: 'Every Swish spawns a x2 Ring near the hoop.' },
-  { id: 'soft_rim',        maxStacks: 2, incompatibleWith: [],            gold: false, name: 'Soft Rim',        icon: '🧲', desc: 'Softer rim bounces that roll in easier.' },
-  { id: 'extra_ball',      maxStacks: 3, incompatibleWith: [],            gold: false, name: 'Extra Ball',      icon: '🧺', desc: '+1 Ball in your rack every round.' }
+  { id: 'long_sight',    maxStacks: 1, incompatibleWith: ['short_aim'], gold: true,  name: 'Long Sight',    icon: '🔭', desc: 'Projects aiming line past the peak.' },
+  { id: 'soft_rim',      maxStacks: 2, incompatibleWith: [],            gold: false, name: 'Soft Rim',      icon: '🧲', desc: 'Softer rim bounces that roll in easier.' },
+  { id: 'extra_ball',    maxStacks: 3, incompatibleWith: [],            gold: false, name: 'Extra Ball',    icon: '🧺', desc: '+1 Ball in your rack every round.' },
+  { id: 'clutch_closer', maxStacks: 1, incompatibleWith: [],            gold: false, name: 'Clutch Closer', icon: '⏱️', desc: 'Last ball in your rack is worth x2.5.' },
+  { id: 'quick_fire',    maxStacks: 1, incompatibleWith: [],            gold: true,  name: 'Quick Fire',    icon: '🔥', desc: 'On Fire (x2) triggers after 2 Swishes instead of 3.' },
+  { id: 'heavy_hitter',  maxStacks: 1, incompatibleWith: [],            gold: false, name: 'Heavy Hitter',  icon: '🔨', desc: 'Smash & Shatter bonuses +6; Iron & Giant throw +10% harder.' }
 ];
 
 export const RISK_REWARD_PERKS = [
@@ -77,17 +175,37 @@ export const TOY_META = {
 
 export const OVERTIME_TWISTS = ['LOW-G', 'BOUNCY FLOOR', 'DOUBLE RINGS', 'STRONG WIND'];
 
+export const GAUNTLET_TARGETS = [10, 14, 18, 23, 29, 36, 44, 54, 66, 85];
+
+export function isOvertimeBossRound(r) {
+  return r >= 13 && (r - 10) % 3 === 0;
+}
+
+export function getTargetForRound(r) {
+  if (r <= 10) return GAUNTLET_TARGETS[Math.max(0, r - 1)];
+  const base = Math.round(85 * Math.pow(1.36, r - 10));
+  return isOvertimeBossRound(r) ? Math.round(base * 1.25) : base;
+}
+
+export const OT_BOSS_COUNTERS = [
+  { id: 'dead_walls', name: 'DEAD WALLS', icon: '🚫', desc: 'Left wall & bouncy roof disabled this round.' },
+  { id: 'swish_only', name: 'SWISH ONLY', icon: '🎯', desc: 'Rim-ins score 0 this round.' },
+  { id: 'heavy_air',  name: 'HEAVY AIR',  icon: '⚓', desc: 'Gravity +25% this round.' },
+  { id: 'no_rings',   name: 'NO RINGS',   icon: '⭕', desc: 'Bonus & spawned rings disabled this round.' }
+];
+
 export const WORLD_W = 450;
 export const WORLD_H = 800;
 export const BALL_R = 17;
 export const FLOOR_Y = 724;
-export const CEILING_Y = 92;
-export const RAINMAKER_Y = 140;
+export const CEILING_Y = 108;
+export const RAINMAKER_Y = 152;
 export const GRAVITY = 1550;
 
 export const FIXED_DT = 1 / 240;
-export const MAX_PULL_PX = 150;
-export const DEAD_ZONE_PX = 18;
+export const MAX_PULL_PX = 105;
+export const DEAD_ZONE_PX = 13;
 export const BEST_KEY = 'ss_gauntlet_v22_best';
+export const BEST_SHOT_KEY = 'ss_gauntlet_best_shot';
 export const PARTICLE_POOL_SIZE = 240;
 export const TRAIL_LEN = 14;
