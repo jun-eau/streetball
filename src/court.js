@@ -681,7 +681,7 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
     lowGBubbles.push({ x: z.x, y: gy, r: 60, phase: 0 });
     registerFirstSightPill('lowg', z.x, gy - 70);
   }
-  if (toys.includes('portals') || run.bossType === 'shrink_portals') {
+  const spawnPortalPair = () => {
     const inMinX = WORLD_W * 0.28, inMaxX = WORLD_W * 0.52;
     const inMinY = WORLD_H * 0.34, inMaxY = WORLD_H * 0.56;
     const outMinX = WORLD_W * 0.54;
@@ -705,9 +705,47 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
       outX = outMaxX;
       outY = outMinY;
     }
-
     portals.push({ x: inX, y: inY, outX, outY, r: 24, phase: 0 });
+    return { inX, inY };
+  };
+
+  if (toys.includes('portals') || run.bossType === 'shrink_portals') {
+    const { inX, inY } = spawnPortalPair();
     registerFirstSightPill('portals', inX, inY - 36);
+  }
+  if (hasPlaystyle('warp_master') && portals.length === 0) {
+    spawnPortalPair();
+  }
+
+  // Wrecking Crew guarantees 2 (Lv1-2) or 3 (Lv3) spaced Glass Panes in mid/high shot lanes
+  const wcLvl = getPlaystyleLevel('wrecking_crew');
+  if (wcLvl > 0) {
+    const needed = wcLvl >= 3 ? 3 : 2;
+    const minGX = WORLD_W * 0.36;
+    const maxGX = Math.max(minGX + 10, Math.min(WORLD_W * 0.72, hoops[0].rimLeftX - 40));
+    const minGY = RAINMAKER_Y + 52;
+    const maxGY = Math.min(WORLD_H * 0.58, FLOOR_Y - 130);
+    const isClear = (gx, gy) => {
+      for (let i = 0; i < glassPanes.length; i++) {
+        if (Math.hypot(gx - glassPanes[i].x, gy - glassPanes[i].y) < 70) return false;
+      }
+      if (Math.hypot(gx - hoops[0].x, gy - hoops[0].y) < 52) return false;
+      return true;
+    };
+    let attempts = 0;
+    while (glassPanes.length < needed && attempts < 40) {
+      attempts++;
+      const gx = minGX + Math.random() * (maxGX - minGX);
+      const gy = minGY + Math.random() * (maxGY - minGY);
+      if (isClear(gx, gy)) {
+        glassPanes.push({ x: gx, y: gy, w: 10, h: 78, broken: false });
+      }
+    }
+    const fallbackCols = [minGX, (minGX + maxGX) * 0.5, maxGX];
+    const fallbackRows = [minGY + 40, Math.min(maxGY, minGY + 115), minGY + 65];
+    for (let k = 0; glassPanes.length < needed && k < fallbackCols.length; k++) {
+      glassPanes.push({ x: fallbackCols[k], y: fallbackRows[k], w: 10, h: 78, broken: false });
+    }
   }
   if (toys.includes('boost')) {
     const z = claimZone(['mid', 'high']);
@@ -772,6 +810,13 @@ export function pickBallSpawn(isSolvableFn = () => true) {
     hitLeftWall: false,
     touchedCeiling: false,
     hitRingRefs: [],
+    ringsPassed: 0,
+    phasedRefs: [],
+    phasedCount: 0,
+    backspinGripped: false,
+    usedPortal: false,
+    warpSmasher: false,
+    smashedCount: 0,
     x: sx, y: sy,
     vx: 0, vy: 0,
     r: BALL_R * rMult,
@@ -1155,17 +1200,20 @@ function drawHoopsFront(ctx) {
 
 function drawSingleBall(ctx, b) {
   const run = state.run;
-  const isBlueFlame = b.ench === 'fire' && b.superEnch;
-  const isHot = b.ench === 'fire' || hasBoost('hot_rack') || isOnFire();
+  const isSupernova = b.ench === 'solar' && b.superEnch;
+  const isSolar = b.ench === 'solar' || hasBoost('solar_rack');
+  const isOnFireRun = isOnFire();
+  const isHot = isSolar || isOnFireRun;
 
   if ((b.state === 'FLYING' || b.state === 'SCORED') && b.trailCount > 0) {
     const startIdx = (b.trailHead - b.trailCount + TRAIL_LEN) % TRAIL_LEN;
     for (let i = 0; i < b.trailCount; i++) {
       const pt = b.trailBuf[(startIdx + i) % TRAIL_LEN];
       const ratio = (i + 1) / b.trailCount;
-      const c = isBlueFlame ? `rgba(56, 189, 248, ${ratio * 0.52})`
-        : (isHot ? `rgba(255, 140, 40, ${ratio * 0.45})`
-        : (b.base === 'super' ? `rgba(217, 70, 239, ${ratio * 0.42})` : `rgba(255, 255, 255, ${ratio * 0.16})`));
+      const c = isSupernova ? `rgba(254, 240, 138, ${ratio * 0.56})`
+        : (isSolar ? `rgba(251, 191, 36, ${ratio * 0.48})`
+        : (isOnFireRun ? `rgba(255, 140, 40, ${ratio * 0.45})`
+        : (b.base === 'super' ? `rgba(217, 70, 239, ${ratio * 0.42})` : `rgba(255, 255, 255, ${ratio * 0.16})`)));
       ctx.fillStyle = c;
       ctx.beginPath(); ctx.arc(pt.x, pt.y, b.r * (0.3 + ratio * 0.5), 0, Math.PI * 2); ctx.fill();
     }
@@ -1202,19 +1250,34 @@ function drawSingleBall(ctx, b) {
     ctx.stroke();
   }
 
-  if (b.base === 'ghost' || b.tempGhost) ctx.globalAlpha = 0.72;
+  const hasGhostRack = hasBoost('ghost_rack');
+  const hasSplitFever = hasBoost('split_fever');
+  if (b.base === 'ghost' || b.tempGhost || hasGhostRack) ctx.globalAlpha = 0.72;
+
+  if (hasGhostRack && b.base !== 'ghost') {
+    ctx.strokeStyle = 'rgba(167, 139, 250, 0.72)';
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.arc(0, 0, b.r + 7, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+  }
 
   if (b.ench === 'magnet') {
     ctx.strokeStyle = b.superEnch ? 'rgba(253, 224, 71, 0.82)' : 'rgba(253, 224, 71, 0.55)';
     ctx.lineWidth = b.superEnch ? 3.2 : 2.4;
     ctx.beginPath(); ctx.arc(0, 0, b.r + 5 + Math.sin(run.clock * 8) * 2, 0, Math.PI * 2); ctx.stroke();
+  } else if (b.ench === 'backspin') {
+    ctx.strokeStyle = b.superEnch ? 'rgba(52, 211, 153, 0.92)' : 'rgba(52, 211, 153, 0.68)';
+    ctx.lineWidth = b.superEnch ? 3.2 : 2.4;
+    ctx.beginPath(); ctx.arc(0, 0, b.r + 5, -run.clock * 6, -run.clock * 6 + Math.PI * 1.5); ctx.stroke();
   } else if (isHot) {
-    ctx.fillStyle = isBlueFlame ? 'rgba(56, 189, 248, 0.32)' : 'rgba(255, 130, 30, 0.28)';
+    ctx.fillStyle = isSupernova ? 'rgba(254, 240, 138, 0.36)' : (isSolar ? 'rgba(251, 191, 36, 0.30)' : 'rgba(255, 130, 30, 0.28)');
     ctx.beginPath(); ctx.arc(0, 0, b.r + 6, 0, Math.PI * 2); ctx.fill();
-  } else if (b.ench === 'split') {
+  }
+  if (b.ench === 'split' || hasSplitFever) {
     const a = run.clock * 4;
     ctx.fillStyle = '#38BDF8';
-    const cnt = b.superEnch ? 3 : 2;
+    const cnt = (b.superEnch || (b.ench === 'split' && hasSplitFever)) ? 3 : 2;
     ctx.beginPath();
     for (let k = 0; k < cnt; k++) {
       const ang = a + (k / cnt) * Math.PI * 2;
@@ -1229,6 +1292,7 @@ function drawSingleBall(ctx, b) {
   else if (b.base === 'super') { grad.addColorStop(0, '#F0ABFC'); grad.addColorStop(0.6, '#D946EF'); grad.addColorStop(1, '#86198F'); }
   else if (b.base === 'ghost' || b.tempGhost) { grad.addColorStop(0, '#DDD6FE'); grad.addColorStop(0.6, '#8B5CF6'); grad.addColorStop(1, '#4C1D95'); }
   else if (b.base === 'ring') { grad.addColorStop(0, '#FEF08A'); grad.addColorStop(0.6, '#FACC15'); grad.addColorStop(1, '#A16207'); }
+  else if (b.base === 'dart') { grad.addColorStop(0, '#67E8F9'); grad.addColorStop(0.6, '#06B6D4'); grad.addColorStop(1, '#155E75'); }
   else { grad.addColorStop(0, '#FF9442'); grad.addColorStop(0.6, '#EA580C'); grad.addColorStop(1, '#9A3412'); }
 
   ctx.fillStyle = grad;
@@ -1300,9 +1364,11 @@ function drawLivingApexAim(ctx, aimPreview) {
       ctx.fillRect(-s * 0.5, -s * 0.5, s, s);
       ctx.restore();
 
-      if (readyBall.ench === 'split') {
-        const g = GRAVITY * (readyBall.base === 'heavy' ? 1.5 : 1.0) * (hasTwist('LOW-G') ? 0.72 : 1.0) * (hasBossCounter('heavy_air') ? 1.25 : 1.0);
-        const wind = readyBall.base === 'heavy' ? 0 : run.windX;
+      if (readyBall.ench === 'split' || hasBoost('split_fever')) {
+        const isTripleSplit = readyBall.superEnch || (readyBall.ench === 'split' && hasBoost('split_fever'));
+        const gBase = readyBall.base === 'dart' ? 0.68 : (readyBall.base === 'heavy' ? 1.5 : 1.0);
+        const g = GRAVITY * gBase * (hasTwist('LOW-G') ? 0.72 : 1.0) * (hasBossCounter('heavy_air') ? 1.25 : 1.0);
+        const wind = (readyBall.base === 'heavy' || readyBall.base === 'dart') ? 0 : run.windX;
         for (let k = 1; k <= 5; k++) {
           const dtF = k * 0.055;
           const fx1 = ap.x + ap.vx * 1.12 * dtF + 0.5 * wind * dtF * dtF;
@@ -1311,7 +1377,7 @@ function drawLivingApexAim(ctx, aimPreview) {
           const fy2 = ap.y + 75 * dtF + 0.5 * g * dtF * dtF;
           ctx.fillStyle = `rgba(56, 189, 248, ${0.85 - k * 0.14})`;
           ctx.beginPath(); ctx.arc(fx1, fy1, 2.8, 0, Math.PI * 2); ctx.arc(fx2, fy2, 2.8, 0, Math.PI * 2);
-          if (readyBall.superEnch) {
+          if (isTripleSplit) {
             const fx3 = ap.x + ap.vx * 0.98 * dtF + 0.5 * wind * dtF * dtF;
             const fy3 = ap.y - 45 * dtF + 0.5 * g * dtF * dtF;
             ctx.arc(fx3, fy3, 2.8, 0, Math.PI * 2);
@@ -1349,8 +1415,9 @@ function drawRackAndCrowd(ctx, dt) {
     const bx = startX + i * 24;
     const jiggle = spec.base === 'super' ? Math.abs(Math.sin(run.clock * 6 + i)) * 3.5 : 0;
 
-    if (spec.ench || hasBoost('hot_rack')) {
-      ctx.strokeStyle = spec.ench ? BALL_UPGRADES[spec.ench].color : '#FB923C';
+    if (spec.ench || hasBoost('solar_rack') || hasBoost('ghost_rack') || hasBoost('split_fever')) {
+      ctx.strokeStyle = spec.ench ? BALL_UPGRADES[spec.ench].color
+        : (hasBoost('solar_rack') ? '#FBBF24' : (hasBoost('ghost_rack') ? '#A78BFA' : '#38BDF8'));
       ctx.lineWidth = spec.superEnch ? 3.0 : 2.2;
       ctx.beginPath(); ctx.arc(bx, rackY - jiggle, r + 3, 0, Math.PI * 2); ctx.stroke();
     }
@@ -1376,8 +1443,14 @@ function drawRackAndCrowd(ctx, dt) {
     }
     const leftCount = run.roundQueue.length;
     let label = `${parts.join(' ').toUpperCase()} · ${leftCount} LEFT`;
-    if (hasBoost('hot_rack') && rb.ench !== 'fire') {
-      label += ' · HOT';
+    if (hasBoost('solar_rack') && rb.ench !== 'solar') {
+      label += ' · SOLAR';
+    }
+    if (hasBoost('ghost_rack') && rb.base !== 'ghost') {
+      label += ' · GHOST';
+    }
+    if (hasBoost('split_fever')) {
+      label += rb.ench === 'split' ? ' · TRIPLE SPLIT' : ' · SPLIT';
     }
 
     ctx.save();
@@ -1398,8 +1471,8 @@ function drawRackAndCrowd(ctx, dt) {
 
     const dotX = pillX + 13;
     const dotY = pillY + pillH * 0.5;
-    if (rb.ench || hasBoost('hot_rack')) {
-      ctx.strokeStyle = rb.ench ? BALL_UPGRADES[rb.ench].color : '#FB923C';
+    if (rb.ench || hasBoost('solar_rack')) {
+      ctx.strokeStyle = rb.ench ? BALL_UPGRADES[rb.ench].color : '#FBBF24';
       ctx.lineWidth = rb.superEnch ? 2.4 : 1.8;
       ctx.beginPath();
       ctx.arc(dotX, dotY, 7, 0, Math.PI * 2);

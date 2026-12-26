@@ -140,9 +140,9 @@ export function isBallSpotSolvable(sx, sy, baseType = (state.run.roundQueue[0] ?
 
   const targetHoop = hoops[0];
   if (!targetHoop) return true;
-  const gMult = (baseType === 'heavy' ? 1.5 : 1.0) * (hasTwist('LOW-G') ? 0.72 : 1.0) * (hasBossCounter('heavy_air') ? 1.25 : 1.0);
+  const gMult = (baseType === 'dart' ? 0.68 : (baseType === 'heavy' ? 1.5 : 1.0)) * (hasTwist('LOW-G') ? 0.72 : 1.0) * (hasBossCounter('heavy_air') ? 1.25 : 1.0);
   const g = GRAVITY * gMult;
-  const wind = baseType === 'heavy' ? 0 : state.run.windX;
+  const wind = (baseType === 'heavy' || baseType === 'dart') ? 0 : state.run.windX;
   const testTimes = [0.62, 0.88, 1.15];
 
   for (let ti = 0; ti < testTimes.length; ti++) {
@@ -202,7 +202,7 @@ function integrateBallForces(b, dt, isPreview) {
   const { hoops, lowGBubbles, portals, boostRings } = state.court;
   const run = state.run;
 
-  let gMult = (b.base === 'heavy' ? 1.5 : 1.0) * (hasTwist('LOW-G') ? 0.72 : 1.0) * (hasBossCounter('heavy_air') ? 1.25 : 1.0);
+  let gMult = (b.base === 'dart' ? 0.68 : (b.base === 'heavy' ? 1.5 : 1.0)) * (hasTwist('LOW-G') ? 0.72 : 1.0) * (hasBossCounter('heavy_air') ? 1.25 : 1.0);
   for (let gi = 0; gi < lowGBubbles.length; gi++) {
     const bub = lowGBubbles[gi];
     if (Math.hypot(b.x - bub.x, b.y - bub.y) < bub.r + b.r) {
@@ -212,21 +212,21 @@ function integrateBallForces(b, dt, isPreview) {
   }
 
   b.vy += GRAVITY * gMult * dt;
-  if (b.base !== 'heavy' && run.windX !== 0) {
+  if (b.base !== 'heavy' && b.base !== 'dart' && run.windX !== 0) {
     b.vx += run.windX * dt;
   }
 
-  // Fixed Descending Rim Magnet (95px normal, 135px Strong Magnet)
-  const hasMag = (b.ench === 'magnet') || hasPerk('soft_rim');
+  // Fixed Descending Rim Magnet (95px normal, 135px Strong Magnet; Magnet enchantment only)
+  const hasMag = b.ench === 'magnet';
   if (hasMag && (isPreview || b.state === 'FLYING') && b.vy > -50) {
     const targetHoop = getActiveHoopForMagnet();
     if (targetHoop) {
       const tx = targetHoop.x, ty = targetHoop.y - 8;
       const dx = tx - b.x, dy = ty - b.y;
       const d = Math.hypot(dx, dy);
-      const magRadius = (b.ench === 'magnet' && b.superEnch) ? 135 : 95;
+      const magRadius = b.superEnch ? 135 : 95;
       if (d < magRadius && d > 3) {
-        const strength = b.ench === 'magnet' ? (b.superEnch ? 10.5 : 7.5) : (2.4 + perkCount('soft_rim') * 1.1);
+        const strength = b.superEnch ? 10.5 : 7.5;
         const desiredVx = dx * 4.2;
         const desiredVy = Math.max(120, dy * 4.2 + 95);
         b.vx += (desiredVx - b.vx) * Math.min(1, strength * dt);
@@ -265,8 +265,34 @@ function integrateBallForces(b, dt, isPreview) {
     for (let pi = 0; pi < portals.length; pi++) {
       const pt = portals[pi];
       if (Math.hypot(b.x - pt.x, b.y - pt.y) < pt.r + b.r * 0.4) {
+        const wmLvl = getPlaystyleLevel('warp_master');
         b.x = pt.outX; b.y = pt.outY;
         b.portalCd = 0.35;
+        b.usedPortal = true;
+        if (wmLvl > 0) {
+          const speed = Math.max(Math.hypot(b.vx, b.vy), 520);
+          const inSpd = Math.hypot(b.vx, b.vy) || 1;
+          let vx = (b.vx / inSpd) * speed;
+          let vy = (b.vy / inSpd) * speed;
+          if (wmLvl >= 2 && hoops.length > 0) {
+            const dx = hoops[0].x - pt.outX;
+            const dy = (hoops[0].y - 38) - pt.outY;
+            const d = Math.hypot(dx, dy) || 1;
+            const tx = (dx / d) * speed;
+            const ty = (dy / d) * speed;
+            vx = vx * 0.68 + tx * 0.32;
+            vy = vy * 0.68 + ty * 0.32;
+            const outSpd = Math.hypot(vx, vy) || 1;
+            vx = (vx / outSpd) * speed;
+            vy = (vy / outSpd) * speed;
+          }
+          b.vx = vx;
+          b.vy = vy;
+          if (wmLvl >= 3 && !isPreview) {
+            b.tempGhost = true;
+            b.warpSmasher = true;
+          }
+        }
         if (!isPreview) {
           sound.playPortal(); sound.haptic(18);
           spawnParticles(pt.x, pt.y, 12, '#38BDF8', 40, 140, 0.35);
@@ -321,26 +347,36 @@ export function triggerRingCheck(b, prevX, prevY, ringList, isSpawned) {
   if (b.flightTime < 0.18) return;
   const rmLvl = getPlaystyleLevel('ring_master');
   const rmMinMult = rmLvl === 3 ? 4 : (rmLvl === 2 ? 3 : (rmLvl === 1 ? 2.5 : 1));
+  const maxRingCap = rmLvl >= 3 ? 16 : (rmLvl > 0 ? 12 : 8);
+  if (!b.hitRingRefs) b.hitRingRefs = [];
+  if (typeof b.ringsPassed !== 'number') b.ringsPassed = 0;
+
   for (let ri = 0; ri < ringList.length; ri++) {
     const rg = ringList[ri];
-    if (rmLvl >= 3) {
-      if (!b.hitRingRefs) b.hitRingRefs = [];
-      if (b.hitRingRefs.includes(rg)) continue;
-    } else if (rg.hit) {
-      continue;
-    }
+    if (b.hitRingRefs.includes(rg)) continue;
+    if (rmLvl < 3 && rg.hit) continue;
     const d = distToSegment(rg.x, rg.y, prevX, prevY, b.x, b.y);
     if (d < b.r + rg.r * 0.9) {
-      if (rmLvl >= 3) b.hitRingRefs.push(rg);
-      else rg.hit = true;
-      const m = Math.max(rg.mult || 2, rmMinMult);
-      b.ringMultHit = Math.max(b.ringMultHit, m);
+      b.hitRingRefs.push(rg);
+      if (rmLvl < 3) rg.hit = true;
+      const mult = Math.max(rg.mult || 2, rmMinMult);
+      b.ringMultHit = b.ringsPassed === 0 ? mult : Math.min(maxRingCap, b.ringMultHit * mult);
+      b.ringsPassed++;
       sound.playChime(4);
       sound.haptic(18);
       spawnParticles(rg.x, rg.y, 16, '#FACC15', 50, 170, 0.42);
-      spawnCallout(isSpawned ? `RING x${m}!` : `BONUS RING x${m}!`, rg.x, rg.y - 22, '#FACC15', 0.98);
+      const label = b.ringsPassed > 1 ? `RING STACK x${b.ringMultHit}` : `RING x${b.ringMultHit}`;
+      spawnCallout(label, rg.x, rg.y - 22, '#FACC15', 0.98);
     }
   }
+}
+
+function recordGhostPhase(b, ref, px, py) {
+  if (!b.phasedRefs) b.phasedRefs = [];
+  if (b.phasedRefs.includes(ref)) return;
+  b.phasedRefs.push(ref);
+  b.phasedCount = (b.phasedCount || 0) + 1;
+  spawnParticles(px, py, 8, '#A78BFA', 35, 115, 0.3);
 }
 
 function handleBallScored(ball, hoop, callbacks) {
@@ -356,9 +392,12 @@ function handleBallScored(ball, hoop, callbacks) {
   const rsLvl = getPlaystyleLevel('roof_shot');
   const ringLvl = getPlaystyleLevel('ring_master');
   const gsLvl = getPlaystyleLevel('gravity_slam');
+  const wmLvl = getPlaystyleLevel('warp_master');
+  const wcLvl = getPlaystyleLevel('wrecking_crew');
 
   ball.state = 'SCORED';
   run.shotScoredCount++;
+  if (run.shotScoredCount === 1) run.makeStreak++;
   const heavyWhip = (ball.ench === 'giant' && ball.superEnch) ? 185 : ((ball.ench === 'giant' || ball.base === 'heavy') ? 140 : 95);
   hoop.flexVel = heavyWhip;
   run.crowdHype = 1.0;
@@ -375,6 +414,7 @@ function handleBallScored(ball, hoop, callbacks) {
 
   if ((hasRiskDownside('swish_only') || hasBossCounter('swish_only')) && !isSwish) {
     run.pureStreak = 0;
+    run.makeStreak = 0;
     sound.playRim(500);
     spawnCallout('RIM-IN: 0 PTS', hoop.x - 12, hoop.y - 28, '#FCA5A5', 1.0);
     return;
@@ -384,8 +424,17 @@ function handleBallScored(ball, hoop, callbacks) {
   const tags = [{ text: isSwish ? 'SWISH +4' : 'MAKE +2', color: isSwish ? '#FFB84D' : '#FFFFFF' }];
 
   if (isSwish && ball.base === 'standard') {
-    base += 2;
-    tags.push({ text: 'CLEAN +2', color: '#FDBA74' });
+    base += 3;
+    tags.push({ text: 'CLEAN +3', color: '#FDBA74' });
+  }
+  if (ball.base === 'heavy') {
+    base += 4;
+    tags.push({ text: 'HEAVY +4', color: '#94A3B8' });
+  }
+  if (hasPerk('hot_hand') && run.makeStreak >= 2) {
+    const hhBonus = (run.makeStreak - 1) * 3;
+    base += hhBonus;
+    tags.push({ text: `HOT HAND +${hhBonus}`, color: '#FB923C' });
   }
   if (isRainmaker) {
     base += 5;
@@ -405,6 +454,10 @@ function handleBallScored(ball, hoop, callbacks) {
     const shatterBonus = hasPerk('heavy_hitter') ? 6 : 3;
     base += shatterBonus;
     tags.push({ text: `SHATTER +${shatterBonus}`, color: '#22D3EE' });
+  }
+  if (wcLvl > 0 && ball.smashedCount > 0) {
+    const wcPts = (wcLvl >= 2 ? 8 : 5) * ball.smashedCount;
+    base += wcPts;
   }
 
   let mult = 1;
@@ -426,12 +479,10 @@ function handleBallScored(ball, hoop, callbacks) {
   if (psLvl > 0) {
     if (isPureSwish) {
       run.pureStreak++;
-      const cap = psLvl === 3 ? 6 : (psLvl === 2 ? 4.5 : 3);
-      const m = Math.min(cap, 1 + run.pureStreak * 0.5);
+      const cap = psLvl === 3 ? 7 : (psLvl === 2 ? 5 : 3.5);
+      const m = Math.min(cap, +(1 + run.pureStreak * 0.75).toFixed(2));
       mult *= m;
       tags.push({ text: `SNIPER x${m}`, color: '#FDE047' });
-    } else {
-      run.pureStreak = 0;
     }
   }
   if (pwLvl > 0 && ball.bounces > 0) {
@@ -441,7 +492,7 @@ function handleBallScored(ball, hoop, callbacks) {
     tags.push({ text: `PINBALL x${m}`, color: '#F0ABFC' });
   }
   if (bspLvl > 0 && isBankShot) {
-    const m = bspLvl === 3 ? 3.5 : (bspLvl === 2 ? 2.5 : 2);
+    const m = bspLvl === 3 ? 3 : (bspLvl === 2 ? 2.5 : 2);
     mult *= m;
     tags.push({ text: `BANK PRO x${m}`, color: '#7DD3FC' });
   }
@@ -455,21 +506,51 @@ function handleBallScored(ball, hoop, callbacks) {
     mult *= m;
     tags.push({ text: `SLAM x${m}`, color: '#38BDF8' });
   }
+  if (wmLvl > 0 && ball.usedPortal) {
+    const m = wmLvl === 3 ? 4 : (wmLvl === 2 ? 3 : 2);
+    mult *= m;
+    tags.push({ text: `WARP x${m}`, color: '#38BDF8' });
+  }
+  if (wcLvl > 0 && ball.smashedCount > 0) {
+    const wMult = +(1 + ball.smashedCount * (wcLvl >= 2 ? 1.5 : 1.0)).toFixed(1);
+    mult *= wMult;
+    tags.push({ text: `WRECK x${wMult}`, color: '#F97316' });
+  }
+  if (ball.ench === 'backspin' && (ball.backspinGripped || ball.touchedBoard || ball.touchedRim)) {
+    const bsMult = ball.superEnch ? 2.5 : 1.5;
+    mult *= bsMult;
+    tags.push({ text: ball.superEnch ? 'PRO SPIN x2.5' : 'BACKSPIN x1.5', color: '#34D399' });
+  }
+  if (hasPerk('floor_is_lava') && !ball.touchedFloor && ball.bounces === 0) {
+    mult *= 2;
+    tags.push({ text: 'AIR LAVA x2', color: '#EF4444' });
+  }
   if (ball.base === 'super' && ball.bounces > 0) {
     const step = ball.superBase ? 2 : 1;
     const sMult = 1 + ball.bounces * step;
     mult *= sMult;
     tags.push({ text: `${ball.superBase ? 'TURBO' : 'SUPER'} x${sMult}`, color: '#E879F9' });
   }
+  if (ball.base === 'ghost' && ball.phasedCount > 0) {
+    const pMult = 1 + ball.phasedCount;
+    mult *= pMult;
+    tags.push({ text: `PHASE x${pMult}`, color: '#C084FC' });
+  }
   if (ball.ringMultHit > 1) {
     mult *= ball.ringMultHit;
     tags.push({ text: `RING x${ball.ringMultHit}`, color: '#FACC15' });
   }
-  const isOnFireBall = ball.ench === 'fire' || hasBoost('hot_rack');
-  if (isOnFireBall && (!ball.touchedFloor || aoLvl > 0)) {
-    const fMult = (ball.ench === 'fire' && ball.superEnch) ? 3 : 2;
+  const isSolarBall = ball.ench === 'solar' || hasBoost('solar_rack');
+  if (isSolarBall && (!ball.touchedFloor || aoLvl > 0)) {
+    const fMult = (ball.ench === 'solar' && ball.superEnch) ? 3 : 2;
     mult *= fMult;
-    tags.push({ text: fMult === 3 ? 'BLUE FLAME x3' : 'FIRE x2', color: fMult === 3 ? '#38BDF8' : '#FB923C' });
+    tags.push({ text: fMult === 3 ? 'SUPERNOVA x3' : 'SOLAR x2', color: fMult === 3 ? '#FEF08A' : '#FBBF24' });
+  }
+  if (run.bankFirstShotBonus > 0) {
+    const bMult = +(1 + run.bankFirstShotBonus).toFixed(1);
+    mult *= bMult;
+    tags.push({ text: `BANK x${bMult}`, color: '#4ADE80' });
+    run.bankFirstShotBonus = 0;
   }
   if (isSwish && hasPerk('tiny_rim')) {
     mult *= 3;
@@ -560,6 +641,26 @@ function handleBallScored(ball, hoop, callbacks) {
   if (callbacks.onHUDUpdate) callbacks.onHUDUpdate();
 }
 
+function tryTriggerSecondWind(callbacks) {
+  const run = state.run;
+  if (run.roundQueue.length === 0 && run.roundScore < run.targetScore && hasPerk('second_wind') && !run.secondWindUsedThisCourt) {
+    run.secondWindUsedThisCourt = true;
+    const src = run.persistentRack.length > 0
+      ? run.persistentRack[Math.floor(Math.random() * run.persistentRack.length)]
+      : { base: 'standard', ench: null, superEnch: false, superBase: false };
+    run.roundQueue.push({ base: src.base, ench: src.ench, superEnch: !!src.superEnch, superBase: !!src.superBase });
+    sound.playFanfare();
+    sound.haptic([18, 25, 35]);
+    spawnCallout('SECOND WIND! +1 BALL', WORLD_W * 0.5, WORLD_H * 0.42, '#38BDF8', 1.15);
+    if (callbacks.onStatusPill) callbacks.onStatusPill('💨 SECOND WIND · HAIL MARY BALL!', 2400);
+    if (callbacks.onHUDUpdate) callbacks.onHUDUpdate();
+    state.activeBalls.length = 0;
+    if (callbacks.onSpawnNextBall) callbacks.onSpawnNextBall();
+    return true;
+  }
+  return false;
+}
+
 export function stepPhysics(dt, callbacks = {}) {
   const {
     hoops, bumpers, orbitBumpers, bouncePads, rings, blockers,
@@ -633,22 +734,24 @@ export function stepPhysics(dt, callbacks = {}) {
     b.angle += b.omega * dt;
     if (b.y < b.peakY) b.peakY = b.y;
 
-    const isGhost = (b.base === 'ghost' || b.tempGhost);
-    const isSmasher = (b.base === 'heavy' || b.ench === 'giant' || b.tempSmasher);
+    const wcLvl = getPlaystyleLevel('wrecking_crew');
+    const isGhost = (b.base === 'ghost' || b.tempGhost || hasBoost('ghost_rack'));
+    const isSmasher = (b.base === 'heavy' || b.ench === 'giant' || b.tempSmasher || wcLvl >= 3);
     const maxBumperBreaks = (b.ench === 'giant' && b.superEnch) ? 2 : (b.base === 'heavy' ? 1 : 0);
 
     if (b.isLastBall && b.state === 'FLYING' && hoops.length > 0) {
       if (Math.hypot(b.x - hoops[0].x, b.y - hoops[0].y) < 130) clutchNearRim = true;
     }
 
-    // Apex Triggers: Ring Ball & Split / Triple Split
+    // Apex Triggers: Ring Ball & Split / Triple Split (plus Split Fever boost)
     if (b.state === 'FLYING' && prevVy <= 0 && b.vy > 0) {
       if (b.base === 'ring' && !b.ringDropped) {
         b.ringDropped = true;
         spawnPersistentRing(b.x, b.y, b.superBase ? 3 : 2);
       }
-      if (b.ench === 'split' && !b.hasSplit) {
+      if ((b.ench === 'split' || hasBoost('split_fever')) && !b.hasSplit) {
         b.hasSplit = true;
+        const isTriple = b.superEnch || (b.ench === 'split' && hasBoost('split_fever'));
         const mkClone = (vxMult, vyAdd) => ({
           ...b,
           r: b.r * 0.85,
@@ -656,9 +759,16 @@ export function stepPhysics(dt, callbacks = {}) {
           vy: b.vy + vyAdd,
           hasSplit: true,
           tempSmasher: !!b.tempSmasher,
+          warpSmasher: !!b.warpSmasher,
           hitLeftWall: !!b.hitLeftWall,
           touchedCeiling: !!b.touchedCeiling,
+          backspinGripped: !!b.backspinGripped,
+          usedPortal: !!b.usedPortal,
+          smashedCount: b.smashedCount || 0,
           hitRingRefs: b.hitRingRefs ? [...b.hitRingRefs] : [],
+          ringsPassed: b.ringsPassed || 0,
+          phasedRefs: b.phasedRefs ? [...b.phasedRefs] : [],
+          phasedCount: b.phasedCount || 0,
           trailBuf: createTrailBuffer(),
           trailHead: 0,
           trailCount: 0
@@ -667,7 +777,7 @@ export function stepPhysics(dt, callbacks = {}) {
         const baseVx = b.vx;
         b.vx = baseVx * 1.12;
         activeBalls.push(mkClone(0.84, 75));
-        if (b.superEnch) {
+        if (isTriple) {
           activeBalls.push(mkClone(0.98, -45)); // Triple Split!
         }
         sound.playChime(3);
@@ -689,7 +799,39 @@ export function stepPhysics(dt, callbacks = {}) {
       }
     }
 
-    if (!isGhost) {
+    if (b.base === 'ghost' && b.state === 'FLYING') {
+      for (let gi = 0; gi < glassPanes.length; gi++) {
+        const gp = glassPanes[gi];
+        if (gp.broken) continue;
+        const cx = Math.max(gp.x - gp.w * 0.5, Math.min(gp.x + gp.w * 0.5, b.x));
+        const cy = Math.max(gp.y - gp.h * 0.5, Math.min(gp.y + gp.h * 0.5, b.y));
+        const dx = b.x - cx, dy = b.y - cy;
+        if (dx * dx + dy * dy < b.r * b.r) recordGhostPhase(b, gp, b.x, b.y);
+      }
+      for (let pi = 0; pi < bumpers.length; pi++) {
+        const bp = bumpers[pi];
+        if (bp.broken) continue;
+        if (Math.hypot(b.x - bp.x, b.y - bp.y) < b.r + bp.r) recordGhostPhase(b, bp, b.x, b.y);
+      }
+      if (orbitBumpers.length > 0 && hoops.length > 0) {
+        const h0 = hoops[0];
+        for (let oi = 0; oi < orbitBumpers.length; oi++) {
+          const ob = orbitBumpers[oi];
+          const ox = h0.x + Math.cos(ob.angle) * ob.dist, oy = h0.y + Math.sin(ob.angle) * ob.dist;
+          if (Math.hypot(b.x - ox, b.y - oy) < b.r + ob.r) recordGhostPhase(b, ob, b.x, b.y);
+        }
+      }
+      for (let li = 0; li < blockers.length; li++) {
+        const bl = blockers[li];
+        if (bl.stunned) continue;
+        const cx = Math.max(bl.x - bl.w * 0.5, Math.min(bl.x + bl.w * 0.5, b.x));
+        const cy = Math.max(bl.y - bl.h * 0.5, Math.min(bl.y + bl.h * 0.5, b.y));
+        const dx = b.x - cx, dy = b.y - cy;
+        if (dx * dx + dy * dy < b.r * b.r) recordGhostPhase(b, bl, b.x, b.y);
+      }
+    }
+
+    if (!isGhost || b.warpSmasher) {
       for (let gi = 0; gi < glassPanes.length; gi++) {
         const gp = glassPanes[gi];
         if (gp.broken) continue;
@@ -699,11 +841,12 @@ export function stepPhysics(dt, callbacks = {}) {
         if (dx * dx + dy * dy < b.r * b.r) {
           gp.broken = true;
           b.shatteredSomething = true;
+          b.smashedCount = (b.smashedCount || 0) + 1;
           sound.playShatter();
           sound.haptic(isSmasher ? 40 : 18);
           spawnParticles(gp.x, gp.y, 20, '#BAE6FD', 60, 220, 0.5);
           spawnCallout('SHATTER!', gp.x, gp.y - 26, '#BAE6FD', 0.95);
-          if (!isSmasher) {
+          if (!isSmasher && wcLvl < 2 && !b.warpSmasher) {
             const d = Math.sqrt(dx * dx + dy * dy) || 0.001;
             const nx = dx / d, ny = dy / d;
             b.x += nx * (b.r - d); b.y += ny * (b.r - d);
@@ -716,17 +859,20 @@ export function stepPhysics(dt, callbacks = {}) {
           }
         }
       }
+    }
 
+    if (!isGhost) {
       for (let pi = 0; pi < bumpers.length; pi++) {
         const bp = bumpers[pi];
         if (bp.broken) continue;
         const rest = b.base === 'super' ? 1.05 : (b.base === 'heavy' ? 0.72 : 0.95);
         collideCircle(b, bp.x, bp.y, bp.r, rest, () => {
           b.bounces++;
-          if (maxBumperBreaks > 0 && run.bumpersBrokenThisRound < maxBumperBreaks) {
+          if (wcLvl >= 3 || (maxBumperBreaks > 0 && run.bumpersBrokenThisRound < maxBumperBreaks)) {
             bp.broken = true;
-            run.bumpersBrokenThisRound++;
+            if (wcLvl < 3) run.bumpersBrokenThisRound++;
             b.shatteredSomething = true;
+            b.smashedCount = (b.smashedCount || 0) + 1;
             run.hitStop = 0.03;
             triggerShake(3.6, 0.16);
             sound.playShatter(); sound.haptic(40);
@@ -763,6 +909,7 @@ export function stepPhysics(dt, callbacks = {}) {
           if (isSmasher) {
             bl.stunned = true;
             b.shatteredSomething = true;
+            b.smashedCount = (b.smashedCount || 0) + 1;
             run.hitStop = 0.035;
             triggerShake(4.0, 0.18);
             sound.playThud(1100, true); sound.haptic(40);
@@ -785,7 +932,8 @@ export function stepPhysics(dt, callbacks = {}) {
     }
 
     // Hoops: Rim, Backboard & Rattle-Proof Swept Scoring Gate
-    const rimRest = b.base === 'super' ? 0.9 : (hasPerk('soft_rim') ? Math.max(0.36, 0.58 - perkCount('soft_rim') * 0.1) : 0.58);
+    const softStacks = perkCount('soft_rim');
+    const rimRest = b.base === 'super' ? 0.9 : (softStacks >= 2 ? 0.28 : (softStacks === 1 ? 0.40 : 0.58));
     for (let hi = 0; hi < hoops.length; hi++) {
       const h = hoops[hi];
       const ry = h.y + h.flexOffset;
@@ -800,6 +948,14 @@ export function stepPhysics(dt, callbacks = {}) {
       }
 
       const onRim = (spd) => {
+        if (softStacks > 0) {
+          b.vx *= softStacks >= 2 ? 0.74 : 0.84;
+        }
+        if (b.ench === 'backspin') {
+          b.backspinGripped = true;
+          b.vx *= b.superEnch ? 0.62 : 0.74;
+          b.vx += Math.sign(h.x - b.x) * (b.superEnch ? 75 : 45);
+        }
         if (spd > 60) {
           b.touchedRim = true;
           if (b.base === 'heavy') sound.playThud(spd, true);
@@ -817,8 +973,14 @@ export function stepPhysics(dt, callbacks = {}) {
       const closestY = Math.max(h.boardTop, Math.min(h.boardBottom, b.y));
       const bdx = b.x - h.boardX, bdy = b.y - closestY;
       const bd2 = bdx * bdx + bdy * bdy;
+      const inBoardSpan = b.y >= h.boardTop - b.r && b.y <= h.boardBottom + b.r;
+      const fromBack = b.x > h.boardX;
+      if (b.base === 'ghost' && b.state === 'FLYING' && inBoardSpan) {
+        if ((prevX > h.boardX && b.x <= h.boardX) || (fromBack && bd2 < b.r * b.r)) {
+          recordGhostPhase(b, h, h.boardX, b.y);
+        }
+      }
       if (bd2 < b.r * b.r && bd2 > 0.00001) {
-        const fromBack = b.x > h.boardX;
         if (!(isGhost && fromBack)) {
           const d = Math.sqrt(bd2);
           const nx = bdx / d, ny = bdy / d;
@@ -826,9 +988,15 @@ export function stepPhysics(dt, callbacks = {}) {
           const vn = b.vx * nx + b.vy * ny;
           if (vn < 0) {
             const bspLvl = getPlaystyleLevel('bank_shot_pro');
-            const rest = b.base === 'super' ? 0.94 : (bspLvl >= 2 ? 0.56 : 0.68);
+            const isBackspin = b.ench === 'backspin';
+            const rest = b.base === 'super' ? 0.94 : (isBackspin ? (b.superEnch ? 0.42 : 0.50) : (bspLvl >= 2 ? 0.56 : 0.68));
             b.vx -= (1 + rest) * vn * nx; b.vy -= (1 + rest) * vn * ny;
-            b.vy *= (bspLvl >= 2 ? 0.85 : 0.92);
+            if (isBackspin && !fromBack) {
+              b.backspinGripped = true;
+              b.vy = Math.max(b.vy * (b.superEnch ? 0.55 : 0.70), 90);
+            } else {
+              b.vy *= (bspLvl >= 2 ? 0.85 : 0.92);
+            }
             if (-vn > 55) {
               b.touchedBoard = true;
               sound.playThud(-vn, b.base === 'heavy');
@@ -842,7 +1010,8 @@ export function stepPhysics(dt, callbacks = {}) {
         if (b.y > prevY && prevY <= planeY && b.y >= planeY) {
           const t = (planeY - prevY) / (b.y - prevY);
           const crossX = prevX + (b.x - prevX) * t;
-          if (Math.abs(crossX - h.x) <= h.rimW * 0.5) {
+          const extraHalfW = softStacks * 2 + (b.slamUsed ? 3 : 0);
+          if (Math.abs(crossX - h.x) <= h.rimW * 0.5 + extraHalfW) {
             handleBallScored(b, h, callbacks);
           }
         }
@@ -863,43 +1032,53 @@ export function stepPhysics(dt, callbacks = {}) {
 
     if (b.y + b.r >= FLOOR_Y) {
       b.touchedFloor = true;
-      let hitPad = false;
-      for (let pi = 0; pi < bouncePads.length; pi++) {
-        const pad = bouncePads[pi];
-        if (b.x >= pad.x && b.x <= pad.x + pad.w) {
-          hitPad = true;
-          pad.pulse = 1;
-          b.y = FLOOR_Y - b.r;
-          b.floorBounces++;
-          const aoLvl = getPlaystyleLevel('alley_oop');
-          const maxFloorBounces = aoLvl > 0 ? 4 : 3;
-          if (b.floorBounces <= maxFloorBounces && b.flightTime < 2.8) {
-            b.vy = aoLvl >= 2 ? -Math.max(760, Math.abs(b.vy) * 1.12) : -Math.max(680, Math.abs(b.vy) * 1.04);
-            if (aoLvl >= 3 && hoops.length > 0) {
-              const targetVx = (hoops[0].x - b.x) / 0.85;
-              b.vx = b.vx * 0.55 + targetVx * 0.45;
-            }
-            b.bounces++;
-            sound.playBumper(); sound.haptic(18);
-            spawnParticles(b.x, FLOOR_Y, 10, '#22D3EE', 50, 160, 0.35);
-          } else if (b.state === 'FLYING') {
-            b.state = 'MISSED';
-          }
-          break;
+      if (hasRiskDownside('floor_is_lava')) {
+        b.y = FLOOR_Y - b.r;
+        b.vy = -Math.abs(b.vy) * 0.25;
+        b.vx *= 0.5;
+        if (b.state === 'FLYING') {
+          b.state = 'MISSED';
+          spawnParticles(b.x, FLOOR_Y, 8, '#EF4444', 30, 110, 0.3);
         }
-      }
+      } else {
+        let hitPad = false;
+        for (let pi = 0; pi < bouncePads.length; pi++) {
+          const pad = bouncePads[pi];
+          if (b.x >= pad.x && b.x <= pad.x + pad.w) {
+            hitPad = true;
+            pad.pulse = 1;
+            b.y = FLOOR_Y - b.r;
+            b.floorBounces++;
+            const aoLvl = getPlaystyleLevel('alley_oop');
+            const maxFloorBounces = aoLvl > 0 ? 4 : 3;
+            if (b.floorBounces <= maxFloorBounces && b.flightTime < 2.8) {
+              b.vy = aoLvl >= 2 ? -Math.max(760, Math.abs(b.vy) * 1.12) : -Math.max(680, Math.abs(b.vy) * 1.04);
+              if (aoLvl >= 3 && hoops.length > 0) {
+                const targetVx = (hoops[0].x - b.x) / 0.85;
+                b.vx = b.vx * 0.55 + targetVx * 0.45;
+              }
+              b.bounces++;
+              sound.playBumper(); sound.haptic(18);
+              spawnParticles(b.x, FLOOR_Y, 10, '#22D3EE', 50, 160, 0.35);
+            } else if (b.state === 'FLYING') {
+              b.state = 'MISSED';
+            }
+            break;
+          }
+        }
 
-      if (!hitPad) {
-        if (b.base === 'super' && b.state === 'FLYING' && b.floorBounces < 3 && b.flightTime < 2.6 && Math.abs(b.vy) > 180) {
-          b.y = FLOOR_Y - b.r;
-          b.vy = -Math.abs(b.vy) * 0.92;
-          b.bounces++; b.floorBounces++;
-          sound.playBumper(); sound.haptic(18);
-        } else {
-          b.y = FLOOR_Y - b.r;
-          b.vy = -Math.abs(b.vy) * 0.42;
-          b.vx *= 0.84;
-          if (b.state === 'FLYING') b.state = 'MISSED';
+        if (!hitPad) {
+          if (b.base === 'super' && b.state === 'FLYING' && b.floorBounces < 3 && b.flightTime < 2.6 && Math.abs(b.vy) > 180) {
+            b.y = FLOOR_Y - b.r;
+            b.vy = -Math.abs(b.vy) * 0.92;
+            b.bounces++; b.floorBounces++;
+            sound.playBumper(); sound.haptic(18);
+          } else {
+            b.y = FLOOR_Y - b.r;
+            b.vy = -Math.abs(b.vy) * 0.42;
+            b.vx *= 0.84;
+            if (b.state === 'FLYING') b.state = 'MISSED';
+          }
         }
       }
     }
@@ -918,12 +1097,15 @@ export function stepPhysics(dt, callbacks = {}) {
     } else {
       run.streak = 0;
       run.pureStreak = 0;
+      run.makeStreak = 0;
       run.missFlash = 0.24;
       sound.playMiss();
       if (callbacks.onHUDUpdate) callbacks.onHUDUpdate();
       if (run.roundQueue.length === 0) {
-        run.phase = 'GAMEOVER';
-        if (callbacks.onGameOver) callbacks.onGameOver();
+        if (!tryTriggerSecondWind(callbacks)) {
+          run.phase = 'GAMEOVER';
+          if (callbacks.onGameOver) callbacks.onGameOver();
+        }
       } else {
         activeBalls.length = 0;
         if (callbacks.onSpawnNextBall) callbacks.onSpawnNextBall();
@@ -939,8 +1121,10 @@ export function stepPhysics(dt, callbacks = {}) {
       } else {
         activeBalls.length = 0;
         if (run.roundQueue.length === 0) {
-          run.phase = 'GAMEOVER';
-          if (callbacks.onGameOver) callbacks.onGameOver();
+          if (!tryTriggerSecondWind(callbacks)) {
+            run.phase = 'GAMEOVER';
+            if (callbacks.onGameOver) callbacks.onGameOver();
+          }
         } else {
           if (callbacks.onSpawnNextBall) callbacks.onSpawnNextBall();
         }
@@ -956,9 +1140,9 @@ export function stepPhysics(dt, callbacks = {}) {
  * ========================================================================= */
 export function getLaunchVelocity(px, py, baseType, ench = null) {
   const baseScale = Math.sqrt(GRAVITY / 1550) * (7.65 * (150 / 105));
-  const typeMult = baseType === 'heavy' ? 1.15 : 1.0;
+  const typeMult = baseType === 'heavy' ? 1.15 : (baseType === 'dart' ? 1.22 : 1.0);
   const heavyHitterMult = (hasPerk('heavy_hitter') && (baseType === 'heavy' || ench === 'giant')) ? 1.10 : 1.0;
-  const powerMult = hasBoost('power_shot') ? 1.5 : 1.0;
+  const powerMult = hasBoost('power_shot') ? 1.35 : 1.0;
   const scale = baseScale * typeMult * heavyHitterMult * powerMult;
   return { vx: px * scale, vy: py * scale };
 }
@@ -972,8 +1156,9 @@ export function computeAimPreview(origin, vx, vy, ballSpec) {
     x: origin.x, y: origin.y,
     vx, vy,
     portalCd: 0, boostCd: 0,
-    tempGhost: false, tempSmasher: false,
-    hitLeftWall: false, touchedCeiling: false
+    tempGhost: false, tempSmasher: false, warpSmasher: false,
+    hitLeftWall: false, touchedCeiling: false,
+    usedPortal: false, backspinGripped: false, smashedCount: 0
   };
   const simDt = 1 / 120;
   const isLong = hasPerk('long_sight');
@@ -1024,7 +1209,7 @@ export function launchBall(pullX, pullY, pullDist = Math.hypot(pullX, pullY)) {
 
   launched.vx = vel.vx;
   launched.vy = vel.vy;
-  const spinScale = launched.base === 'heavy' ? 0.55 : 1.0;
+  const spinScale = launched.base === 'heavy' ? 0.55 : (launched.base === 'dart' ? 0.75 : 1.0);
   launched.omega = -(vel.vx >= 0 ? 1 : -1) * (4.5 + (pullDist / MAX_PULL_PX) * 5.5) * spinScale;
   launched.state = 'FLYING';
   state.activeBalls.length = 0;

@@ -76,18 +76,30 @@ function fmtNum(n) {
   return Number(n || 0).toLocaleString('en-US');
 }
 
-function isHotRackActive() {
-  return state.run.activeBoosts.some(b => b.id === 'hot_rack' && b.roundsLeft > 0);
+function isSolarRackActive() {
+  return state.run.activeBoosts.some(b => b.id === 'solar_rack' && b.roundsLeft > 0);
 }
 
-function getBallDisplayName(spec, hotRack = isHotRackActive()) {
+function isGhostRackActive() {
+  return state.run.activeBoosts.some(b => b.id === 'ghost_rack' && b.roundsLeft > 0);
+}
+
+function isSplitFeverActive() {
+  return state.run.activeBoosts.some(b => b.id === 'split_fever' && b.roundsLeft > 0);
+}
+
+function getBallDisplayName(spec, solarRack = isSolarRackActive(), ghostRack = isGhostRackActive(), splitFever = isSplitFeverActive()) {
   const bDef = BASE_BALLS[spec.base];
   const baseName = spec.superBase
     ? (spec.base === 'ring' ? 'Gold Ring Ball' : (spec.base === 'super' ? 'Turbo Superball' : bDef.name))
     : bDef.name;
   const parts = [];
-  if (hotRack && spec.ench !== 'fire') parts.push('Hot');
-  if (spec.ench) {
+  if (solarRack && spec.ench !== 'solar') parts.push('Solar');
+  if (ghostRack && spec.base !== 'ghost') parts.push('Ghost');
+  if (splitFever) {
+    parts.push(spec.ench === 'split' ? 'Triple Split' : 'Split');
+  }
+  if (spec.ench && !(splitFever && spec.ench === 'split')) {
     const uDef = BALL_UPGRADES[spec.ench];
     parts.push(spec.superEnch ? uDef.superName : uDef.name);
   }
@@ -95,14 +107,20 @@ function getBallDisplayName(spec, hotRack = isHotRackActive()) {
   return parts.join(' ');
 }
 
-function getBallTraitNote(spec, hotRack = isHotRackActive()) {
+function getBallTraitNote(spec, solarRack = isSolarRackActive(), ghostRack = isGhostRackActive(), splitFever = isSplitFeverActive()) {
   const notes = [];
   if (spec.ench) {
     const uDef = BALL_UPGRADES[spec.ench];
     notes.push(spec.superEnch ? uDef.superDesc : `${uDef.name}: ${uDef.verb.replace(/^now /, '').replace(/^is /, '')}`);
   }
-  if (hotRack && spec.ench !== 'fire') {
-    notes.push('Hot Rack: x2 if no floor bounce.');
+  if (solarRack && spec.ench !== 'solar') {
+    notes.push('Solar Rack: x2 if no floor touch.');
+  }
+  if (ghostRack && spec.base !== 'ghost') {
+    notes.push('Ghost Rack: phases through obstacles.');
+  }
+  if (splitFever) {
+    notes.push(spec.ench === 'split' ? 'Split Fever: upgraded to Triple Split!' : 'Split Fever: splits at peak.');
   }
   if (spec.superBase) {
     notes.push(spec.base === 'ring' ? 'Drops a x3 Gold Ring at peak.' : 'Ultra bouncy, +2x per bounce.');
@@ -112,9 +130,10 @@ function getBallTraitNote(spec, hotRack = isHotRackActive()) {
   return notes.join(' ');
 }
 
-function getBallDotStyle(spec, hotRack = isHotRackActive()) {
+function getBallDotStyle(spec, solarRack = isSolarRackActive(), ghostRack = isGhostRackActive(), splitFever = isSplitFeverActive()) {
   const bDef = BASE_BALLS[spec.base];
-  const ringColor = spec.ench ? BALL_UPGRADES[spec.ench].color : (hotRack ? '#FB923C' : null);
+  const ringColor = spec.ench ? BALL_UPGRADES[spec.ench].color
+    : (solarRack ? '#FBBF24' : (ghostRack ? '#A78BFA' : (splitFever ? '#38BDF8' : null)));
   const ringWidth = spec.superEnch ? '2.5px' : '2px';
   const boxShadow = ringColor ? `0 0 0 ${ringWidth} ${ringColor}` : 'inset 0 -2px 3px rgba(0,0,0,0.35)';
   return `background:${bDef.color};box-shadow:${boxShadow};`;
@@ -368,11 +387,10 @@ function renderBuildSheet() {
   const roundLabel = formatRoundLabel(run);
   buildSubtitleEl.textContent = `${b.name} · ${roundLabel}${run.courtIsHighStakes ? ' · HIGH-STAKES' : ''}`;
 
-  const hotRack = isHotRackActive();
-  const rerollReady = run.courtRerollsLeft > 0;
-  const sections = [
-    `<div class="build-reroll-chip${rerollReady ? '' : ' used'}">${rerollReady ? '🎲 Reroll: Ready' : '🎲 Reroll: Refills next court'}</div>`
-  ];
+  const solarRack = isSolarRackActive();
+  const ghostRack = isGhostRackActive();
+  const splitFever = isSplitFeverActive();
+  const sections = [];
 
   // PLAYSTYLES (X / 3)
   let psHtml = `<div class="build-section"><div class="build-section-hdr">PLAYSTYLES (${run.playstyles.length} / 3)</div>`;
@@ -475,13 +493,13 @@ function renderBuildSheet() {
       : '';
     rackHtml += `
       <div class="build-item${isNext ? ' next-ball' : ''}">
-        <span class="build-ball-dot" style="${getBallDotStyle(spec, hotRack)}"></span>
+        <span class="build-ball-dot" style="${getBallDotStyle(spec, solarRack, ghostRack, splitFever)}"></span>
         <div class="build-item-body">
           <div class="build-item-head">
-            <span class="build-item-name">${getBallDisplayName(spec, hotRack)}</span>
+            <span class="build-item-name">${getBallDisplayName(spec, solarRack, ghostRack, splitFever)}</span>
             ${badge}
           </div>
-          <div class="build-item-desc">${getBallTraitNote(spec, hotRack)}</div>
+          <div class="build-item-desc">${getBallTraitNote(spec, solarRack, ghostRack, splitFever)}</div>
         </div>
       </div>`;
   });
@@ -590,6 +608,13 @@ export function updateHUD() {
     c.className = 'perk-chip carryover';
     c.textContent = `🏦 +${fmtNum(run.carryoverPts)}`;
     perksRowEl.appendChild(c);
+  }
+
+  if (run.bankFirstShotBonus > 0) {
+    const b = document.createElement('span');
+    b.className = 'perk-chip carryover';
+    b.textContent = `🏦 x${+(1 + run.bankFirstShotBonus).toFixed(1)}`;
+    perksRowEl.appendChild(b);
   }
 
   Object.keys(run.perks).forEach((id) => {
@@ -710,14 +735,14 @@ export function showDraftOverlay(kicker, title, offers, nextRound) {
   const rerollBtn = document.createElement('button');
   rerollBtn.type = 'button';
   rerollBtn.className = 'draft-reroll-btn';
-  if (state.run.courtRerollsLeft > 0) {
-    rerollBtn.textContent = '🎲 REROLL · 1 THIS COURT';
+  if (!state.run.draftRerolled) {
+    rerollBtn.textContent = '🎲 REROLL';
     rerollBtn.addEventListener('click', () => {
       sound.unlock();
       if (uiHandlers.onRerollDraft) uiHandlers.onRerollDraft(kicker, title, offers, nextRound);
     });
   } else {
-    rerollBtn.textContent = '🎲 REROLL USED · REFILLS NEXT COURT';
+    rerollBtn.textContent = 'REROLLED';
     rerollBtn.disabled = true;
   }
 
@@ -731,15 +756,6 @@ export function showRouteForkOverlay(kicker, title, forks, nextRound) {
   if (!draftOverlay) return;
   draftKickerEl.textContent = kicker;
   draftTitleEl.textContent = title;
-
-  const rerollPill = document.createElement('div');
-  if (state.run.courtRerollsLeft === 0) {
-    rerollPill.className = 'fork-reroll-pill refill';
-    rerollPill.textContent = '🎲 REROLL REFILLS ON NEXT COURT';
-  } else {
-    rerollPill.className = 'fork-reroll-pill';
-    rerollPill.textContent = '🎲 1 REROLL READY NEXT COURT';
-  }
 
   const forkGrid = document.createElement('div');
   forkGrid.className = 'fork-grid';
@@ -796,7 +812,6 @@ export function showRouteForkOverlay(kicker, title, forks, nextRound) {
   });
 
   draftContentEl.innerHTML = '';
-  draftContentEl.appendChild(rerollPill);
   draftContentEl.appendChild(forkGrid);
   draftOverlay.classList.add('visible');
 }
@@ -831,12 +846,14 @@ export function showSummaryOverlay(victory) {
 
   if (summaryRackEl) {
     summaryRackEl.innerHTML = '';
-    const hotRack = isHotRackActive();
+    const solarRack = isSolarRackActive();
+    const ghostRack = isGhostRackActive();
+    const splitFever = isSplitFeverActive();
     run.persistentRack.forEach((spec) => {
       const dot = document.createElement('span');
       dot.className = 'summary-ball-dot';
-      dot.style.cssText = getBallDotStyle(spec, hotRack);
-      dot.title = getBallDisplayName(spec, hotRack);
+      dot.style.cssText = getBallDotStyle(spec, solarRack, ghostRack, splitFever);
+      dot.title = getBallDisplayName(spec, solarRack, ghostRack, splitFever);
       summaryRackEl.appendChild(dot);
     });
   }

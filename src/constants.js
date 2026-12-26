@@ -4,18 +4,20 @@
  * ========================================================================= */
 
 export const BASE_BALLS = {
-  standard: { id: 'standard', name: 'Standard',   icon: '🏀', color: '#F26A1B', desc: 'Balanced throw. +2 bonus on clean Swish.' },
-  heavy:    { id: 'heavy',    name: 'Iron Ball',  icon: '⚙️', color: '#64748B', desc: 'Heavy throw. Ignores wind, smashes blockers & 1 bumper.' },
+  standard: { id: 'standard', name: 'Standard',   icon: '🏀', color: '#F26A1B', desc: 'Balanced throw. +3 bonus on clean Swish.' },
+  heavy:    { id: 'heavy',    name: 'Iron Ball',  icon: '⚙️', color: '#64748B', desc: 'Heavy throw. +4 on every make; ignores wind & smashes obstacles.' },
   super:    { id: 'super',    name: 'Superball',  icon: '🟣', color: '#D946EF', desc: 'Ultra bouncy. +1x multiplier for every bounce.' },
-  ghost:    { id: 'ghost',    name: 'Ghost Ball', icon: '👻', color: '#A78BFA', desc: 'Phases through blockers, bumpers, glass & back of board.' },
-  ring:     { id: 'ring',     name: 'Ring Ball',  icon: '🌟', color: '#FACC15', desc: 'Drops a x2 Ring at its peak for your next shots.' }
+  ghost:    { id: 'ghost',    name: 'Ghost Ball', icon: '👻', color: '#A78BFA', desc: 'Phases through obstacles & back of board; +1x per object phased.' },
+  ring:     { id: 'ring',     name: 'Ring Ball',  icon: '🌟', color: '#FACC15', desc: 'Drops a x2 Ring at its peak for your next shots.' },
+  dart:     { id: 'dart',     name: 'Dart Ball',  icon: '⚡', color: '#06B6D4', desc: 'Low-gravity laser throw. Fast, ignores wind, threads tight lanes.' }
 };
 
 export const BALL_UPGRADES = {
-  split:  { id: 'split',  name: 'Split',  superName: 'Triple Split',  icon: '💠', color: '#38BDF8', verb: 'now splits in 2 at peak.',           superDesc: 'Splits into 3 balls right at peak!' },
-  magnet: { id: 'magnet', name: 'Magnet', superName: 'Strong Magnet', icon: '🧲', color: '#FDE047', verb: 'now curves into the rim on drop.',   superDesc: 'Wider pull radius + stronger rim settle!' },
-  fire:   { id: 'fire',   name: 'Fire',   superName: 'Blue Flame',    icon: '🔥', color: '#FB923C', verb: 'is worth x2 if it never hits floor.', superDesc: 'Worth x3 if it never hits the floor!' },
-  giant:  { id: 'giant',  name: 'Giant',  superName: 'Titan',         icon: '☄️', color: '#F43F5E', verb: 'is huge and smashes glass & blockers.', superDesc: '1.5x size, shatters 2 bumpers + heavy net whip!' }
+  split:    { id: 'split',    name: 'Split',    superName: 'Triple Split',  icon: '💠', color: '#38BDF8', verb: 'now splits in 2 at peak.',            superDesc: 'Splits into 3 balls right at peak!' },
+  magnet:   { id: 'magnet',   name: 'Magnet',   superName: 'Strong Magnet', icon: '🧲', color: '#FDE047', verb: 'now curves into the rim on drop.',    superDesc: 'Wider pull radius + stronger rim settle!' },
+  solar:    { id: 'solar',    name: 'Solar',    superName: 'Supernova',     icon: '☀️', color: '#FBBF24', verb: 'is worth x2 if it never hits floor.', superDesc: 'Worth x3 if it never hits the floor!' },
+  giant:    { id: 'giant',    name: 'Giant',    superName: 'Titan',         icon: '☄️', color: '#F43F5E', verb: 'is huge and smashes glass & blockers.', superDesc: '1.5x size, shatters 2 bumpers + heavy net whip!' },
+  backspin: { id: 'backspin', name: 'Backspin', superName: 'Pro Spin',      icon: '🌀', color: '#34D399', verb: 'grips backboard & rim inward + x1.5 on bank/rim makes.', superDesc: 'Heavy inward grip + x2.5 on bank/rim makes!' }
 };
 
 export const PLAYSTYLES = [
@@ -44,7 +46,7 @@ export const PLAYSTYLES = [
     name: 'Alley-Oop',
     icon: '🤸',
     levels: [
-      'Whole floor is a spring pad; floor bounces keep Fire & grant x2.',
+      'Whole floor is a spring pad; floor bounces keep Solar & grant x2.',
       'x2.5 + higher floor launch.',
       'x3.5 + floor bounce arcs toward rim.'
     ]
@@ -54,9 +56,9 @@ export const PLAYSTYLES = [
     name: 'Pure Sniper',
     icon: '🎯',
     levels: [
-      'Zero-bounce non-split Swishes stack +0.5x streak (max x3).',
-      'Max x4.5 streak.',
-      'Max x6 + every 3rd Pure Swish refunds ball.'
+      'Zero-bounce non-split Swishes stack +0.75x streak (max x3.5). Only misses reset.',
+      'Max x5 streak (+0.75x per Pure Swish).',
+      'Max x7 + every 3rd Pure Swish refunds ball.'
     ]
   },
   {
@@ -76,7 +78,7 @@ export const PLAYSTYLES = [
     levels: [
       'Backboard banks count as Swishes + x2.',
       'x2.5 + softer forgiving backboard.',
-      'x3.5 + bank makes spawn x2 Ring.'
+      'x3 + bank makes spawn x2 Ring.'
     ]
   },
   {
@@ -104,9 +106,9 @@ export const PLAYSTYLES = [
     name: 'Overkill Bank',
     icon: '🏦',
     levels: [
-      'Extra points carry over (cap 40% of next goal).',
-      'Cap 60% + 10% interest.',
-      'Cap 75% + 25% interest.'
+      'Carry excess pts (40% cap) + first make next round gets +0.5x.',
+      '60% cap + 10% interest + first make next round gets +1x.',
+      '75% cap + 25% interest + unused balls add +0.5x to next round\'s first make.'
     ]
   },
   {
@@ -114,36 +116,61 @@ export const PLAYSTYLES = [
     name: 'Gravity Slam',
     icon: '⬇️',
     levels: [
-      'Tap mid-air to slam down; slammed makes x2.',
+      'Tap mid-air to slam down; slammed makes x2 with wider rim forgiveness.',
       'x2.5 + slams smash glass & blockers.',
       'x3.5 + slam nudges airborne balls toward rim.'
+    ]
+  },
+  {
+    id: 'warp_master',
+    name: 'Warp Master',
+    icon: '🌀',
+    levels: [
+      'Spawns a linked Portal Pair every court; portal makes x2.',
+      'x3 + portal exit gently curves your arc toward the hoop.',
+      'x4 + portal exit phases blockers/bumpers & shatters glass cleanly.'
+    ]
+  },
+  {
+    id: 'wrecking_crew',
+    name: 'Wrecking Crew',
+    icon: '💥',
+    levels: [
+      'Spawns 2 Glass Panes; +5 pts & +1x per obstacle smashed.',
+      '+8 pts & +1.5x per smash; all balls shatter Glass at full speed.',
+      'Spawns 3 Glass Panes; all balls smash Glass, Blockers & Bumpers.'
     ]
   }
 ];
 
 export const CORE_PERKS = [
   { id: 'long_sight',    maxStacks: 1, incompatibleWith: ['short_aim'], gold: true,  name: 'Long Sight',    icon: '🔭', desc: 'Projects aiming line past the peak.' },
-  { id: 'soft_rim',      maxStacks: 2, incompatibleWith: [],            gold: false, name: 'Soft Rim',      icon: '🧲', desc: 'Softer rim bounces that roll in easier.' },
+  { id: 'soft_rim',      maxStacks: 2, incompatibleWith: [],            gold: false, name: 'Soft Rim',      icon: '🧲', desc: 'Softer rim bounces that settle and roll in easier.' },
   { id: 'extra_ball',    maxStacks: 3, incompatibleWith: [],            gold: false, name: 'Extra Ball',    icon: '🧺', desc: '+1 Ball in your rack every round.' },
   { id: 'clutch_closer', maxStacks: 1, incompatibleWith: [],            gold: false, name: 'Clutch Closer', icon: '⏱️', desc: 'Last ball in your rack is worth x2.5.' },
   { id: 'quick_fire',    maxStacks: 1, incompatibleWith: [],            gold: true,  name: 'Quick Fire',    icon: '🔥', desc: 'On Fire (x2) triggers after 2 Swishes instead of 3.' },
-  { id: 'heavy_hitter',  maxStacks: 1, incompatibleWith: [],            gold: false, name: 'Heavy Hitter',  icon: '🔨', desc: 'Smash & Shatter bonuses +6; Iron & Giant throw +10% harder.' }
+  { id: 'heavy_hitter',  maxStacks: 1, incompatibleWith: [],            gold: false, name: 'Heavy Hitter',  icon: '🔨', desc: 'Smash & Shatter bonuses +6; Iron & Giant throw +10% harder.' },
+  { id: 'second_wind',   maxStacks: 1, incompatibleWith: [],            gold: true,  name: 'Second Wind',   icon: '💨', desc: 'Once per court, missing your final ball spawns 1 Hail Mary ball.' },
+  { id: 'hot_hand',      maxStacks: 1, incompatibleWith: [],            gold: false, name: 'Hot Hand',      icon: '🔥', desc: 'Consecutive makes (2+) stack +3 base pts per shot until a miss.' }
 ];
 
 export const RISK_REWARD_PERKS = [
-  { id: 'short_aim',  maxStacks: 1, incompatibleWith: ['long_sight'], name: 'Short Sight',         icon: '🎯', plus: '+ All shots worth x2',   minus: '- Shorter aim line (65%)' },
-  { id: 'tiny_rim',   maxStacks: 1, incompatibleWith: [],             name: 'Tiny Rim, Big Swish', icon: '💎', plus: '+ Swishes worth x3',     minus: '- Rim is 15% narrower' },
-  { id: 'swish_only', maxStacks: 1, incompatibleWith: [],             name: 'Swish or Nothing',    icon: '🩸', plus: '+ Swishes refund ball',  minus: '- Rim-ins score 0' },
-  { id: 'wind_run',   maxStacks: 1, incompatibleWith: [],             name: 'Wind Runner',         icon: '🌪️', plus: '+ 2 extra balls every round', minus: '- Strong wind always blows' }
+  { id: 'short_aim',     maxStacks: 1, incompatibleWith: ['long_sight'], name: 'Short Sight',         icon: '🎯', plus: '+ All shots worth x2',          minus: '- Shorter aim line (65%)' },
+  { id: 'tiny_rim',      maxStacks: 1, incompatibleWith: [],             name: 'Tiny Rim, Big Swish', icon: '💎', plus: '+ Swishes worth x3',            minus: '- Rim is 15% narrower' },
+  { id: 'swish_only',    maxStacks: 1, incompatibleWith: [],             name: 'Swish or Nothing',    icon: '🩸', plus: '+ Swishes refund ball',         minus: '- Rim-ins score 0' },
+  { id: 'wind_run',      maxStacks: 1, incompatibleWith: [],             name: 'Wind Runner',         icon: '🌪️', plus: '+ 2 extra balls every round',   minus: '- Strong wind always blows' },
+  { id: 'floor_is_lava', maxStacks: 1, incompatibleWith: [],             name: 'Floor is Lava',       icon: '🌋', plus: '+ No-bounce air makes worth x2', minus: '- Floor touch ends ball instantly' }
 ];
 
 export const TEMP_BOOSTS = [
-  { id: 'power_shot',   rounds: 3, name: 'Power Shot',   icon: '🚀', desc: '1.5x shot power with electric release!' },
-  { id: 'hot_rack',     rounds: 3, name: 'Hot Rack',     icon: '🔥', desc: 'Every ball in your rack catches Fire (x2).' },
+  { id: 'power_shot',   rounds: 3, name: 'Power Shot',   icon: '🚀', desc: '1.35x shot power with electric release!' },
+  { id: 'solar_rack',   rounds: 3, name: 'Solar Rack',   icon: '☀️', desc: 'Every ball in your rack gains Solar (x2 without floor touch).' },
   { id: 'loaded_rack',  rounds: 2, name: 'Loaded Rack',  icon: '🎒', desc: '+3 temporary balls added to your rack.' },
   { id: 'mega_rim',     rounds: 3, name: 'Mega Rim',     icon: '⭕', desc: 'Rim grows +25% wider.' },
   { id: 'bouncy_roof',  rounds: 3, name: 'Bouncy Roof',  icon: '🌈', desc: 'Adds a Bouncy Ceiling strip to the court.' },
-  { id: 'double_fever', rounds: 2, name: 'Double Fever', icon: '✨', desc: 'All points x2 for the next 2 rounds!' }
+  { id: 'double_fever', rounds: 2, name: 'Double Fever', icon: '✨', desc: 'All points x2 for the next 2 rounds!' },
+  { id: 'ghost_rack',   rounds: 2, name: 'Ghost Rack',   icon: '👻', desc: 'Every ball in your rack phases through obstacles for 2 rounds.' },
+  { id: 'split_fever',  rounds: 2, name: 'Split Fever',  icon: '💠', desc: 'Every ball Splits at peak (Split balls Triple Split!) for 2 rounds.' }
 ];
 
 export const ALL_PERKS = [...CORE_PERKS, ...RISK_REWARD_PERKS];
