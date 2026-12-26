@@ -15,12 +15,11 @@ import {
   PARTICLE_POOL_SIZE,
   TRAIL_LEN
 } from './constants.js';
-import { state, getPlaystyleLevel, hasPlaystyle, isOnFire, hasBossCounter, isSuperBall } from './state.js';
+import { state, getPlaystyleLevel, hasPlaystyle, isOnFire, hasBossCounter, isSuperBall, hasRiskReward, hasRiskDownside } from './state.js';
 import { sound } from './audio.js';
 
 function perkCount(id) { return state.run.perks[id] || 0; }
 function hasPerk(id) { return perkCount(id) > 0; }
-function hasRiskDownside(id) { return hasPerk(id) && !state.run.cleansedRisks[id]; }
 function hasBoost(id) { return state.run.activeBoosts.some(b => b.id === id && b.roundsLeft > 0); }
 function hasTwist(t) { return state.run.otTwists.includes(t); }
 
@@ -64,13 +63,13 @@ function updateHoopGeometry(h, dt) {
   h.flexOffset += h.flexVel * dt;
   const ry = h.y + h.flexOffset;
   const bbStacks = perkCount('big_backboard');
-  const topExt = bbStacks * 45;
+  const topExt = bbStacks * 36;
   const botExt = bbStacks * 6;
 
   h.rimLeftX = h.x - h.rimW * 0.5;
   h.rimRightX = h.x + h.rimW * 0.5;
   h.boardX = h.rimRightX + 10;
-  h.boardTop = Math.max(CEILING_Y + 8, h.y - BALL_R * 4.2 - topExt);
+  h.boardTop = Math.max(4, h.y - BALL_R * 4.2 - topExt);
   h.boardBottom = h.y + BALL_R * 1.3 + botExt;
   h.net.syncTop(h.rimLeftX + 2, h.rimRightX - 2, ry);
 }
@@ -224,7 +223,7 @@ export function getHoopPosAt(h, tOffset = 0) {
     ? h.baseY + Math.sin(h.motionTime + tOffset * 1.45) * Math.min(54, WORLD_H * 0.065)
     : h.baseY;
   const bbStacks = perkCount('big_backboard');
-  const topExt = bbStacks * 45;
+  const topExt = bbStacks * 36;
   const botExt = bbStacks * 6;
   return {
     x: h.baseX,
@@ -232,7 +231,7 @@ export function getHoopPosAt(h, tOffset = 0) {
     rimLeftX: h.baseX - h.rimW * 0.5,
     rimRightX: h.baseX + h.rimW * 0.5,
     boardX: h.baseX + h.rimW * 0.5 + 10,
-    boardTop: Math.max(CEILING_Y + 8, y - BALL_R * 4.2 - topExt),
+    boardTop: Math.max(4, y - BALL_R * 4.2 - topExt),
     boardBottom: y + BALL_R * 1.3 + botExt
   };
 }
@@ -256,20 +255,24 @@ function integrateBallForces(b, dt, isPreview, simCtx = null) {
   const prevVy = b.vy;
 
   const dartG = isSuperBall('dart') ? 0.58 : 0.68;
-  let gMult = (b.base === 'drop' && b.dropTriggered)
-    ? 1.2
-    : (b.base === 'dart' ? dartG : (b.base === 'heavy' ? 1.5 : 1.0));
-  gMult *= (hasTwist('LOW-G') ? 0.72 : 1.0) * (hasBossCounter('heavy_air') ? 1.25 : 1.0);
-  for (let gi = 0; gi < lowGBubbles.length; gi++) {
-    const bub = lowGBubbles[gi];
-    if (Math.hypot(b.x - bub.x, b.y - bub.y) < bub.r + b.r) {
-      gMult *= 0.25;
-      b.vy -= 420 * dt;
+  let gMult = b.base === 'straight'
+    ? 0
+    : ((b.base === 'drop' && b.dropTriggered)
+      ? 1.2
+      : (b.base === 'dart' ? dartG : (b.base === 'heavy' ? 1.5 : 1.0)));
+  if (b.base !== 'straight') {
+    gMult *= (hasTwist('LOW-G') ? 0.72 : 1.0) * (hasBossCounter('heavy_air') ? 1.25 : 1.0);
+    for (let gi = 0; gi < lowGBubbles.length; gi++) {
+      const bub = lowGBubbles[gi];
+      if (Math.hypot(b.x - bub.x, b.y - bub.y) < bub.r + b.r) {
+        gMult *= 0.25;
+        b.vy -= 420 * dt;
+      }
     }
   }
 
   b.vy += GRAVITY * gMult * dt;
-  const windImmune = b.base === 'heavy' || b.base === 'dart' || (b.base === 'drop' && b.dropTriggered);
+  const windImmune = b.base === 'heavy' || b.base === 'dart' || b.base === 'straight' || (b.base === 'drop' && b.dropTriggered);
   if (!windImmune && run.windX !== 0) {
     b.vx += run.windX * dt;
   }
@@ -313,29 +316,48 @@ function integrateBallForces(b, dt, isPreview, simCtx = null) {
   b.x += b.vx * dt;
   b.y += b.vy * dt;
 
-  // Bouncy Ceiling (roof bank shots!)
+  // Bouncy Ceiling (Drop Ball triggers plunge immediately; others reflect)
   if (run.hasBouncyCeiling && b.y - b.r < CEILING_Y && b.vy < 0) {
-    b.y = CEILING_Y + b.r;
-    b.vy = -b.vy * (b.base === 'super' ? 0.96 : 0.86);
-    const roofLvl = getPlaystyleLevel('roof_shot');
-    if (roofLvl > 0) {
-      b.touchedCeiling = true;
-      if (roofLvl >= 2) {
-        b.vx *= 1.15;
-        if (hoops.length > 0 && hoops[0].x > b.x && b.vx < 0) b.vx = Math.abs(b.vx);
+    if (b.base === 'drop' && !b.dropTriggered) {
+      b.y = CEILING_Y + b.r;
+      b.dropTriggered = true;
+      b.vx = 0;
+      b.vy = isSuperBall('drop') ? 980 : 780;
+      b.omega = 0;
+      if (!isPreview) {
+        run.ceilingPulse = 1.0;
+        run.ceilingHitX = b.x;
+        state.pools.shockwaves.push({ x: b.x, y: b.y, r: b.r, maxR: b.r * 3.8, life: 0.28, maxLife: 0.28, color: '#38BDF8' });
+        sound.playSlam();
+        sound.haptic(16);
+        spawnParticles(b.x, CEILING_Y + 4, 10, '#38BDF8', 40, 150, 0.32, 'spark');
+      } else if (simCtx) {
+        simCtx.contacts.push({ x: b.x, y: CEILING_Y + b.r, kind: 'bounce' });
+        simCtx.bouncedThisStep = true;
       }
-      if (roofLvl >= 3 && !isPreview) b.tempSmasher = true;
-    }
-    if (!isPreview) {
-      b.bounces++;
-      run.ceilingPulse = 1.0;
-      run.ceilingHitX = b.x;
-      sound.playBumper(); sound.haptic(18);
-      spawnParticles(b.x, CEILING_Y + 4, 10, '#2DD4BF', 40, 150, 0.32, 'spark');
-    } else if (simCtx) {
-      b.bounces++;
-      simCtx.contacts.push({ x: b.x, y: b.y, kind: 'bounce' });
-      simCtx.bouncedThisStep = true;
+    } else {
+      b.y = CEILING_Y + b.r;
+      b.vy = -b.vy * (b.base === 'super' ? 0.96 : 0.86);
+      const roofLvl = getPlaystyleLevel('roof_shot');
+      if (roofLvl > 0) {
+        b.touchedCeiling = true;
+        if (roofLvl >= 2) {
+          b.vx *= 1.15;
+          if (hoops.length > 0 && hoops[0].x > b.x && b.vx < 0) b.vx = Math.abs(b.vx);
+        }
+        if (roofLvl >= 3 && !isPreview) b.tempSmasher = true;
+      }
+      if (!isPreview) {
+        b.bounces++;
+        run.ceilingPulse = 1.0;
+        run.ceilingHitX = b.x;
+        sound.playBumper(); sound.haptic(18);
+        spawnParticles(b.x, CEILING_Y + 4, 10, '#2DD4BF', 40, 150, 0.32, 'spark');
+      } else if (simCtx) {
+        b.bounces++;
+        simCtx.contacts.push({ x: b.x, y: b.y, kind: 'bounce' });
+        simCtx.bouncedThisStep = true;
+      }
     }
   }
 
@@ -479,6 +501,10 @@ function handleBallScored(ball, hoop, callbacks) {
   let base = isSwish ? 4 : 2;
   const tags = [{ text: isSwish ? 'SWISH +4' : 'MAKE +2', color: isSwish ? '#FFB84D' : '#FFFFFF' }];
 
+  if (hasRiskReward('base_plus5')) {
+    base += 5;
+    tags.push({ text: 'BASE +5', color: '#FDE047' });
+  }
   if (isSwish && ball.base === 'standard') {
     base += 3;
     tags.push({ text: 'CLEAN +3', color: '#FDBA74' });
@@ -586,17 +612,23 @@ function handleBallScored(ball, hoop, callbacks) {
     mult *= 2;
     tags.push({ text: 'METEOR x2', color: '#38BDF8' });
   }
+  if (ball.base === 'straight' && (ball.bounces > 0 || ball.touchedBoard || ball.touchedCeiling || ball.hitLeftWall || ball.floorBounces > 0)) {
+    const isRailgun = isSuperBall('straight');
+    const stMult = isRailgun ? 2.5 : 1.5;
+    mult *= stMult;
+    tags.push({ text: isRailgun ? 'RAILGUN x2.5' : 'STRAIGHT x1.5', color: '#A3E635' });
+  }
   if (ball.ringMultHit > 1) {
     mult *= ball.ringMultHit;
     tags.push({ text: `RING x${ball.ringMultHit}`, color: '#FACC15' });
   }
-  if (isSwish && hasPerk('tiny_rim')) {
+  if (isSwish && hasRiskReward('swish_x2')) {
     mult *= 2;
-    tags.push({ text: 'TINY RIM x2', color: '#38BDF8' });
+    tags.push({ text: 'BIG SWISH x2', color: '#38BDF8' });
   }
-  if (hasPerk('short_aim')) {
-    mult *= 3;
-    tags.push({ text: 'SHORT SIGHT x3', color: '#FCA5A5' });
+  if (hasRiskReward('all_x25')) {
+    mult *= 2.5;
+    tags.push({ text: 'PACT x2.5', color: '#FCA5A5' });
   }
   if (hasBoost('double_fever')) {
     mult *= 2;
@@ -631,7 +663,7 @@ function handleBallScored(ball, hoop, callbacks) {
 
   const finalPts = Math.round(base * mult);
 
-  if (isSwish && ((isRainmaker && rmLvl >= 2) || hasPerk('swish_only'))) {
+  if (isSwish && ((isRainmaker && rmLvl >= 2) || hasRiskReward('swish_refund'))) {
     run.roundQueue.push(ball.base);
     tags.push({ text: '+1 BALL!', color: '#4ADE80' });
   }
@@ -706,7 +738,9 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
   const run = state.run;
   const isGhost = (b.base === 'ghost' || b.tempGhost);
   const isMeteorDrop = b.base === 'drop' && b.dropTriggered && isSuperBall('drop');
+  const isRailgun = b.base === 'straight' && isSuperBall('straight');
   const isSmasher = (b.base === 'heavy' || isMeteorDrop || b.tempSmasher);
+  const isGlassBlockerSmasher = isSmasher || isRailgun;
   const maxBumperBreaks = b.base === 'heavy' ? (isSuperBall('heavy') ? 2 : 1) : (isMeteorDrop ? 1 : 0);
   const tOffset = isPreview ? simCtx.tOffset : 0;
 
@@ -767,7 +801,7 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
       const cy = Math.max(gp.y - gp.h * 0.5, Math.min(gp.y + gp.h * 0.5, b.y));
       const dx = b.x - cx, dy = b.y - cy;
       if (dx * dx + dy * dy < b.r * b.r) {
-        const passThrough = isSmasher;
+        const passThrough = isGlassBlockerSmasher;
         if (isPreview) {
           simCtx.broken.add(gp);
           if (passThrough) {
@@ -789,7 +823,7 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
           gp.broken = true;
           b.shatteredSomething = true;
           sound.playShatter();
-          sound.haptic(isSmasher ? 40 : 18);
+          sound.haptic(isGlassBlockerSmasher ? 40 : 18);
           spawnParticles(gp.x, gp.y, 16, '#BAE6FD', 60, 220, 0.5, 'shard');
           spawnParticles(gp.x, gp.y, 6, '#E0F2FE', 80, 260, 0.45, 'shard');
           spawnCallout('SHATTER!', gp.x, gp.y - 26, '#BAE6FD', 0.95, 0, 'pill');
@@ -875,7 +909,7 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
       const dx = b.x - cx, dy = b.y - cy;
       const d2 = dx * dx + dy * dy;
       if (d2 < b.r * b.r) {
-        if (isSmasher) {
+        if (isGlassBlockerSmasher) {
           if (isPreview) {
             simCtx.broken.add(bl);
             simCtx.contacts.push({ x: b.x, y: b.y, kind: 'smash' });
@@ -982,8 +1016,10 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
             const tFlight = Math.min(0.38, Math.max(0.18, 0.18 + Math.max(0, (ry - 4) - b.y) * 0.0012));
             const hFuture = getHoopPosAt(h, tOffset + tFlight);
             const dartG = isSuperBall('dart') ? 0.58 : 0.68;
-            const gEff = GRAVITY * (b.base === 'dart' ? dartG : (b.base === 'heavy' ? 1.5 : 1.0)) * (hasTwist('LOW-G') ? 0.72 : 1.0) * (hasBossCounter('heavy_air') ? 1.25 : 1.0);
-            const aWind = (b.base !== 'heavy' && b.base !== 'dart') ? run.windX : 0;
+            const gEff = b.base === 'straight'
+              ? 0
+              : GRAVITY * (b.base === 'dart' ? dartG : (b.base === 'heavy' ? 1.5 : 1.0)) * (hasTwist('LOW-G') ? 0.72 : 1.0) * (hasBossCounter('heavy_air') ? 1.25 : 1.0);
+            const aWind = (b.base !== 'heavy' && b.base !== 'dart' && b.base !== 'straight') ? run.windX : 0;
             b.vx = (hFuture.x - b.x) / tFlight - 0.5 * aWind * tFlight;
             b.vy = ((hFuture.y - 4) - b.y - 0.5 * gEff * tFlight * tFlight) / tFlight;
             if (isPreview) {
@@ -1030,8 +1066,12 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
     }
   }
 
-  // 6. Left Edge Exit
+  // 6. Left Edge & Straight-Shot Top Exit
   if ((!hasPlaystyle('wall_rider') || hasBossCounter('dead_walls')) && b.x < -b.r * 2) {
+    if (isPreview) simCtx.outOfBounds = true;
+    else b.state = 'DONE';
+  }
+  if (b.base === 'straight' && !run.hasBouncyCeiling && b.y < -b.r * 2) {
     if (isPreview) simCtx.outOfBounds = true;
     else b.state = 'DONE';
   }
@@ -1193,7 +1233,7 @@ export function stepPhysics(dt, callbacks = {}) {
     b.flightTime += dt;
 
     const aoLvl = getPlaystyleLevel('alley_oop');
-    const maxFlightTime = aoLvl > 0 ? 5.5 : 4.5;
+    const maxFlightTime = b.base === 'straight' ? 3.2 : (aoLvl > 0 ? 5.5 : 4.5);
     if (b.state === 'FLYING' && b.flightTime >= maxFlightTime) {
       b.state = 'MISSED';
       continue;
@@ -1323,7 +1363,7 @@ export function stepPhysics(dt, callbacks = {}) {
  * ========================================================================= */
 export function getLaunchVelocity(px, py, baseType) {
   const baseScale = Math.sqrt(GRAVITY / 1550) * (7.65 * (150 / 105));
-  const typeMult = baseType === 'heavy' ? 1.15 : (baseType === 'dart' ? 1.22 : 1.0);
+  const typeMult = baseType === 'heavy' ? 1.15 : (baseType === 'dart' ? 1.22 : (baseType === 'straight' ? 1.18 : 1.0));
   const heavyHitterMult = (hasPerk('heavy_hitter') && baseType === 'heavy') ? 1.10 : 1.0;
   const powerMult = hasBoost('power_shot') ? 1.35 : 1.0;
   const scale = baseScale * typeMult * heavyHitterMult * powerMult;
@@ -1364,12 +1404,14 @@ export function computeAimPreview(origin, vx, vy, ballSpec) {
     stopped: false
   };
   const simDt = 1 / 120;
+  const isStraight = baseId === 'straight';
   const isLong = hasPerk('long_sight');
   const isShort = hasRiskDownside('short_aim');
-  const maxSteps = isLong ? 240 : 180;
+  const maxSteps = isStraight ? (isLong ? 180 : 55) : (isLong ? 240 : 180);
   const pastApexLimit = isLong ? 70 : 0;
   let apex = null, apexStep = -1, pastApexSteps = 0;
   let downwardBounceTail = -1;
+  let straightBounceTail = -1;
   let upwardBounceResets = 0;
   const points = [];
   const hits = { rings: new Set(), portals: new Set(), boostRings: new Set(), switches: new Set() };
@@ -1432,7 +1474,7 @@ export function computeAimPreview(origin, vx, vy, ballSpec) {
     const bouncedDown = simCtx.bouncedThisStep && sim.vy > 0;
     const ended = simCtx.stopped || simCtx.outOfBounds || simCtx.scored;
 
-    if (!apex && !simCtx.bouncedThisStep && prevVy <= 0 && sim.vy > 0) {
+    if (!isStraight && !apex && !simCtx.bouncedThisStep && prevVy <= 0 && sim.vy > 0) {
       apex = { x: sim.x, y: sim.y, vx: sim.vx, vy: sim.vy };
       apexStep = step;
     }
@@ -1443,7 +1485,16 @@ export function computeAimPreview(origin, vx, vy, ballSpec) {
 
     if (ended) break;
 
-    if (isLong) {
+    if (isStraight) {
+      if (!isLong && !isShort) {
+        if (simCtx.bouncedThisStep && straightBounceTail < 0) {
+          straightBounceTail = 24;
+        } else if (straightBounceTail > 0) {
+          straightBounceTail--;
+          if (straightBounceTail === 0) break;
+        }
+      }
+    } else if (isLong) {
       if (bouncedUp && upwardBounceResets < 4) {
         pastApexSteps = 0;
         upwardBounceResets++;

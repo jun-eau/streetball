@@ -11,11 +11,13 @@ import {
   GAUNTLET_ROUNDS,
   OT_BOSS_COUNTERS,
   PLAYSTYLES,
+  RISK_REWARDS,
+  RISK_DOWNSIDES,
   TEMP_BOOSTS,
   TOY_META,
   getCourtPosition
 } from './constants.js';
-import { state, isOnFire, isSuperBall, getMaxPlaystyleSlots, getTargetModifierMult } from './state.js';
+import { state, isOnFire, isSuperBall, getPlaystyleLevel, hasRiskDownside, getMaxPlaystyleSlots, getTargetModifierMult } from './state.js';
 import { sound } from './audio.js';
 
 let initialized = false;
@@ -74,10 +76,6 @@ let buildCloseBtn = null;
 
 function fmtNum(n) {
   return Number(n || 0).toLocaleString('en-US');
-}
-
-function hasRiskDownside(id) {
-  return (state.run.perks[id] || 0) > 0 && !state.run.cleansedRisks[id];
 }
 
 function getBallDisplayName(ballId) {
@@ -362,18 +360,22 @@ function renderBuildSheet() {
     if (slot) {
       const def = PLAYSTYLES.find(p => p.id === slot.id);
       if (def) {
-        const nextHtml = slot.level < 3
-          ? `<div class="build-item-next">Next (LV.${slot.level + 1}): ${def.levels[slot.level]}</div>`
-          : '';
+        const effLvl = getPlaystyleLevel(slot.id);
+        const capped = effLvl < slot.level;
+        const nextHtml = capped
+          ? `<div class="build-item-next">Capped by Level Cap (true LV.${slot.level})</div>`
+          : (slot.level < 3
+            ? `<div class="build-item-next">Next (LV.${slot.level + 1}): ${def.levels[slot.level]}</div>`
+            : '');
         psHtml += `
           <div class="build-item ps-equipped">
             <span class="build-item-icon">${def.icon}</span>
             <div class="build-item-body">
               <div class="build-item-head">
                 <span class="build-item-name">${def.name}</span>
-                <span class="build-badge">LV.${slot.level}</span>
+                <span class="build-badge">LV.${effLvl}</span>
               </div>
-              <div class="build-item-desc">${def.levels[slot.level - 1]}</div>
+              <div class="build-item-desc">${def.levels[effLvl - 1]}</div>
               ${nextHtml}
             </div>
           </div>`;
@@ -408,38 +410,49 @@ function renderBuildSheet() {
     const def = ALL_PERKS.find(x => x.id === id);
     if (!def) return;
     const cnt = run.perks[id];
-    const isRR = !!def.plus;
+    const stackBadge = cnt > 1 ? `<span class="build-badge">x${cnt}</span>` : '';
+    pbItems += `
+      <div class="build-item${def.gold ? ' gold-item' : ''}">
+        <span class="build-item-icon">${def.icon}</span>
+        <div class="build-item-body">
+          <div class="build-item-head">
+            <span class="build-item-name">${def.name}</span>
+            ${stackBadge}
+          </div>
+          <div class="build-item-desc">${def.desc}</div>
+        </div>
+      </div>`;
+  });
+  Object.keys(run.riskRewards).forEach((id) => {
+    const def = RISK_REWARDS.find(x => x.id === id);
+    if (!def) return;
+    pbItems += `
+      <div class="build-item gold-item">
+        <span class="build-item-icon">${def.icon}</span>
+        <div class="build-item-body">
+          <div class="build-item-head">
+            <span class="build-item-name">${def.name}</span>
+            <span class="build-badge">PACT</span>
+          </div>
+          <div class="build-rr-line plus">${def.plus}</div>
+        </div>
+      </div>`;
+  });
+  Object.keys(run.riskDownsides).forEach((id) => {
+    const def = RISK_DOWNSIDES.find(x => x.id === id);
+    if (!def) return;
     const isCleansed = !!run.cleansedRisks[id];
-    if (isRR) {
-      const cls = isCleansed ? 'gold-item' : 'crimson-item';
-      const badge = isCleansed ? '<span class="build-badge">CLEANSED</span>' : '';
-      const minusHtml = isCleansed ? '' : `<div class="build-rr-line minus">${def.minus}</div>`;
-      pbItems += `
-        <div class="build-item ${cls}">
-          <span class="build-item-icon">${def.icon}</span>
-          <div class="build-item-body">
-            <div class="build-item-head">
-              <span class="build-item-name">${def.name}</span>
-              ${badge}
-            </div>
-            <div class="build-rr-line plus">${def.plus}</div>
-            ${minusHtml}
+    pbItems += `
+      <div class="build-item ${isCleansed ? 'gold-item' : 'crimson-item'}">
+        <span class="build-item-icon">${isCleansed ? '✨' : '⚠️'}</span>
+        <div class="build-item-body">
+          <div class="build-item-head">
+            <span class="build-item-name">${def.name}</span>
+            ${isCleansed ? '<span class="build-badge">CLEANSED</span>' : '<span class="build-badge">RISK</span>'}
           </div>
-        </div>`;
-    } else {
-      const stackBadge = cnt > 1 ? `<span class="build-badge">x${cnt}</span>` : '';
-      pbItems += `
-        <div class="build-item${def.gold ? ' gold-item' : ''}">
-          <span class="build-item-icon">${def.icon}</span>
-          <div class="build-item-body">
-            <div class="build-item-head">
-              <span class="build-item-name">${def.name}</span>
-              ${stackBadge}
-            </div>
-            <div class="build-item-desc">${def.desc}</div>
-          </div>
-        </div>`;
-    }
+          <div class="build-rr-line ${isCleansed ? 'plus' : 'minus'}">${isCleansed ? 'Downside permanently erased' : def.minus}</div>
+        </div>
+      </div>`;
   });
   sections.push(
     `<div class="build-section"><div class="build-section-hdr">PERKS &amp; BOOSTS</div>${pbItems || '<div class="build-empty">None yet</div>'}</div>`
@@ -555,7 +568,7 @@ export function updateHUD() {
       if (slot) {
         const def = PLAYSTYLES.find(p => p.id === slot.id);
         el.className = 'ps-slot equipped';
-        el.innerHTML = `<span class="ps-slot-label"><span class="ps-slot-icon">${def ? def.icon : '⭐'}</span><span class="ps-slot-name">${def ? def.name : slot.id}</span></span><span class="ps-level">L${slot.level}</span>`;
+        el.innerHTML = `<span class="ps-slot-label"><span class="ps-slot-icon">${def ? def.icon : '⭐'}</span><span class="ps-slot-name">${def ? def.name : slot.id}</span></span><span class="ps-level">L${getPlaystyleLevel(slot.id)}</span>`;
       } else {
         el.className = 'ps-slot empty';
         el.textContent = '+';
@@ -592,11 +605,26 @@ export function updateHUD() {
     const def = ALL_PERKS.find(x => x.id === id);
     if (!def) return;
     const cnt = run.perks[id];
-    const isRR = !!def.plus;
-    const isCleansed = !!run.cleansedRisks[id];
     const chip = document.createElement('span');
-    chip.className = `perk-chip${isRR && !isCleansed ? ' crimson' : (def.gold || isCleansed ? ' gold' : '')}`;
+    chip.className = `perk-chip${def.gold ? ' gold' : ''}`;
     chip.textContent = cnt > 1 ? `${def.icon} x${cnt}` : def.icon;
+    perksRowEl.appendChild(chip);
+  });
+  Object.keys(run.riskRewards).forEach((id) => {
+    const def = RISK_REWARDS.find(x => x.id === id);
+    if (!def) return;
+    const chip = document.createElement('span');
+    chip.className = 'perk-chip gold';
+    chip.textContent = def.icon;
+    perksRowEl.appendChild(chip);
+  });
+  Object.keys(run.riskDownsides).forEach((id) => {
+    if (!hasRiskDownside(id)) return;
+    const def = RISK_DOWNSIDES.find(x => x.id === id);
+    if (!def) return;
+    const chip = document.createElement('span');
+    chip.className = 'perk-chip crimson';
+    chip.textContent = `⚠️ ${def.name}`;
     perksRowEl.appendChild(chip);
   });
 
@@ -888,7 +916,8 @@ export function showSummaryOverlay(victory) {
     statBestShotSubEl.textContent = (!run.isNewBestShot && run.bestShotEver > 0) ? `ALL-TIME: ${fmtNum(run.bestShotEver)}` : '';
   }
   const perkTotal = Object.values(run.perks).reduce((a, b) => a + b, 0);
-  statPerksEl.textContent = run.playstyles.length + perkTotal;
+  const pactTotal = Object.keys(run.riskRewards).length;
+  statPerksEl.textContent = run.playstyles.length + perkTotal + pactTotal;
 
   overtimeBtn.classList.toggle('visible', victory);
 
@@ -915,11 +944,26 @@ export function showSummaryOverlay(victory) {
   Object.keys(run.perks).forEach((id) => {
     const def = ALL_PERKS.find(b => b.id === id);
     if (!def) return;
-    const isRR = !!def.plus;
-    const isCleansed = !!run.cleansedRisks[id];
     const chip = document.createElement('span');
-    chip.className = `perk-chip${isRR && !isCleansed ? ' crimson' : (def.gold || isCleansed ? ' gold' : '')}`;
+    chip.className = `perk-chip${def.gold ? ' gold' : ''}`;
     chip.textContent = `${def.icon} ${def.name}`;
+    summaryPerksEl.appendChild(chip);
+  });
+  Object.keys(run.riskRewards).forEach((id) => {
+    const def = RISK_REWARDS.find(b => b.id === id);
+    if (!def) return;
+    const chip = document.createElement('span');
+    chip.className = 'perk-chip gold';
+    chip.textContent = `${def.icon} ${def.name}`;
+    summaryPerksEl.appendChild(chip);
+  });
+  Object.keys(run.riskDownsides).forEach((id) => {
+    if (!hasRiskDownside(id)) return;
+    const def = RISK_DOWNSIDES.find(b => b.id === id);
+    if (!def) return;
+    const chip = document.createElement('span');
+    chip.className = 'perk-chip crimson';
+    chip.textContent = `⚠️ ${def.name}`;
     summaryPerksEl.appendChild(chip);
   });
 

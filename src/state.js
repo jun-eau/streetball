@@ -117,6 +117,8 @@ export const state = {
     playstyles: [],
     pureStreak: 0,
     makeStreak: 0,
+    riskRewards: {},
+    riskDownsides: {},
     cleansedRisks: {},
     activeBoosts: [],
     streak: 0,
@@ -158,9 +160,18 @@ export const state = {
   }
 };
 
+export function hasRiskReward(id) {
+  return !!state.run.riskRewards[id];
+}
+
+export function hasRiskDownside(id) {
+  return !!state.run.riskDownsides[id] && !state.run.cleansedRisks[id];
+}
+
 export function getPlaystyleLevel(id) {
   const ps = state.run.playstyles.find(p => p.id === id);
-  return ps ? ps.level : 0;
+  if (!ps) return 0;
+  return hasRiskDownside('cap_lv2') ? Math.min(2, ps.level) : ps.level;
 }
 
 export function hasPlaystyle(id) {
@@ -181,15 +192,15 @@ export function isSuperBall(id) {
 }
 
 export function getMaxPlaystyleSlots() {
-  return (state.run.perks['tunnel_vision'] || 0) > 0 ? 4 : 3;
+  return hasRiskReward('fourth_slot') ? 4 : 3;
 }
 
 export function getTargetModifierMult(includeCourtMult = true) {
   let mult = includeCourtMult ? (state.run.courtTargetMult || 1) : 1;
-  if ((state.run.perks['heavy_quota'] || 0) > 0 && !state.run.cleansedRisks['heavy_quota']) {
+  if (hasRiskDownside('heavy_quota')) {
     mult *= 1.20;
   }
-  if ((state.run.perks['no_mulligans'] || 0) > 0) {
+  if (hasRiskReward('goal_discount30')) {
     mult *= 0.70;
   }
   return mult;

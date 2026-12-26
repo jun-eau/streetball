@@ -8,7 +8,8 @@ import {
   BIOMES,
   CORE_PERKS,
   PLAYSTYLES,
-  RISK_REWARD_PERKS,
+  RISK_REWARDS,
+  RISK_DOWNSIDES,
   TEMP_BOOSTS,
   OVERTIME_TWISTS,
   OT_BOSS_COUNTERS,
@@ -27,7 +28,7 @@ import {
   getTargetForRound,
   isOvertimeBossRound
 } from './constants.js';
-import { state, getPlaystyleLevel, hasPlaystyle, isSuperBall, getMaxPlaystyleSlots, getTargetModifierMult } from './state.js';
+import { state, getPlaystyleLevel, hasPlaystyle, isSuperBall, hasRiskReward, hasRiskDownside, getMaxPlaystyleSlots, getTargetModifierMult } from './state.js';
 import { sound } from './audio.js';
 import {
   initBiomeDeck,
@@ -100,7 +101,6 @@ const input = state.input;
 
 function perkCount(id) { return run.perks[id] || 0; }
 function hasPerk(id) { return perkCount(id) > 0; }
-function hasRiskDownside(id) { return hasPerk(id) && !run.cleansedRisks[id]; }
 function hasBoost(id) { return run.activeBoosts.some(b => b.id === id && b.roundsLeft > 0); }
 
 function addBoost(id, rounds) {
@@ -192,6 +192,8 @@ function startNewRun() {
   run.playstyles = [];
   run.pureStreak = 0;
   run.makeStreak = 0;
+  run.riskRewards = {};
+  run.riskDownsides = {};
   run.cleansedRisks = {};
   run.activeBoosts = [];
   run.streak = 0;
@@ -210,10 +212,14 @@ function startNewRun() {
  * ========================================================================= */
 function isPerkEligible(def) {
   if (perkCount(def.id) >= def.maxStacks) return false;
+  if (def.id === 'long_sight' && hasRiskDownside('short_aim')) return false;
   if (def.incompatibleWith) {
     for (let i = 0; i < def.incompatibleWith.length; i++) {
       const other = def.incompatibleWith[i];
-      if (other === 'short_aim' && hasPerk('short_aim') && run.cleansedRisks['short_aim']) continue;
+      if (other === 'short_aim') {
+        if (hasRiskDownside('short_aim')) return false;
+        continue;
+      }
       if (hasPerk(other)) return false;
     }
   }
@@ -251,6 +257,7 @@ function checkCombo(kind, id) {
     if (id === 'split' && (hasPlaystyle('ring_master') || hasBall('super') || hasBall('ring'))) return true;
     if (id === 'magnet' && (hasPlaystyle('pure_sniper') || hasPerk('tiny_rim') || hasPlaystyle('ring_master'))) return true;
     if (id === 'drop' && (hasPlaystyle('rainmaker') || hasPlaystyle('gravity_slam'))) return true;
+    if (id === 'straight' && (hasPlaystyle('bank_shot_pro') || hasPlaystyle('roof_shot') || hasPlaystyle('wall_rider') || hasPlaystyle('pinball_wizard') || hasPerk('sweet_spot') || hasPerk('big_backboard'))) return true;
   } else if (kind === 'boost') {
     if (id === 'power_shot' && (hasPlaystyle('wall_rider') || hasBall('heavy'))) return true;
     if (id === 'double_fever' && hasPlaystyle('overkill_bank')) return true;
@@ -261,15 +268,22 @@ function checkCombo(kind, id) {
 function generatePlaystyleOffer(excludeKeys = new Set()) {
   const startLevel = run.overtime ? 2 : 1;
   const maxSlots = getMaxPlaystyleSlots();
+  const isCapped = hasRiskDownside('cap_lv2');
+  const rawLevel = (id) => {
+    const ps = run.playstyles.find(p => p.id === id);
+    return ps ? ps.level : 0;
+  };
   const eligible = PLAYSTYLES.filter((p) => {
-    if (getPlaystyleLevel(p.id) >= 3) return false;
+    const rl = rawLevel(p.id);
+    if (rl >= 3) return false;
+    if (isCapped && rl >= 2) return false;
     if (excludeKeys.has('playstyle:' + p.id)) return false;
     return true;
   });
   if (!eligible.length) return null;
 
-  const newPool = eligible.filter(p => getPlaystyleLevel(p.id) === 0);
-  const upgradePool = eligible.filter(p => getPlaystyleLevel(p.id) > 0);
+  const newPool = eligible.filter(p => rawLevel(p.id) === 0);
+  const upgradePool = eligible.filter(p => rawLevel(p.id) > 0);
   let pickPool;
   if (newPool.length > 0 && upgradePool.length > 0) {
     if (run.playstyles.length < maxSlots) {
@@ -282,7 +296,7 @@ function generatePlaystyleOffer(excludeKeys = new Set()) {
   }
 
   const pick = pickPool[Math.floor(Math.random() * pickPool.length)];
-  const lvl = getPlaystyleLevel(pick.id);
+  const lvl = rawLevel(pick.id);
 
   if (lvl > 0) {
     return {
@@ -420,9 +434,9 @@ function generateBoostOffer(excludeKeys = new Set()) {
 }
 
 function generateCleanseOffer(excludeKeys = new Set()) {
-  const activeRisks = RISK_REWARD_PERKS.filter(r => hasRiskDownside(r.id) && !excludeKeys.has('cleanse:' + r.id));
-  if (!activeRisks.length) return null;
-  const pick = activeRisks[Math.floor(Math.random() * activeRisks.length)];
+  const activeDownsides = RISK_DOWNSIDES.filter(d => hasRiskDownside(d.id) && !excludeKeys.has('cleanse:' + d.id));
+  if (!activeDownsides.length) return null;
+  const pick = activeDownsides[Math.floor(Math.random() * activeDownsides.length)];
   return {
     kind: 'cleanse',
     category: 'risk',
@@ -431,7 +445,7 @@ function generateCleanseOffer(excludeKeys = new Set()) {
     icon: '✨',
     tag: 'CLEANSE RISK',
     name: `Cleanse ${pick.name}`,
-    desc: `Keep "${pick.plus.replace('+ ', '')}" & erase the downside!`,
+    desc: `Erase "${pick.minus.replace(/^- /, '')}" permanently!`,
     combo: true,
     apply: () => { run.cleansedRisks[pick.id] = true; }
   };
@@ -460,24 +474,44 @@ function generateCorePerkOffer(excludeKeys = new Set()) {
 }
 
 function generateRiskRewardOffer(excludeKeys = new Set()) {
-  const pool = RISK_REWARD_PERKS.filter(p => isPerkEligible(p) && !excludeKeys.has('risk:' + p.id));
-  if (!pool.length) return null;
-  const pick = pool[Math.floor(Math.random() * pool.length)];
+  const rewards = RISK_REWARDS.filter(r => !hasRiskReward(r.id) && !excludeKeys.has('rr_r:' + r.id));
+  const downsides = RISK_DOWNSIDES.filter(d => !run.riskDownsides[d.id] && !excludeKeys.has('rr_d:' + d.id));
+  const pairs = [];
+  rewards.forEach((r) => {
+    downsides.forEach((d) => {
+      if (r.id === 'goal_discount30' && d.id === 'heavy_quota') return;
+      if (r.id === 'goal_discount30' && hasRiskDownside('heavy_quota')) return;
+      if (d.id === 'heavy_quota' && hasRiskReward('goal_discount30')) return;
+      if (d.id === 'short_aim' && hasPerk('long_sight')) return;
+      const key = `risk:${r.id}:${d.id}`;
+      if (excludeKeys.has(key)) return;
+      pairs.push({ r, d, key });
+    });
+  });
+  if (!pairs.length) return null;
+  const pick = pairs[Math.floor(Math.random() * pairs.length)];
+  const { r, d, key } = pick;
+  const isCombo = (r.id === 'base_plus5' && (hasPlaystyle('pure_sniper') || hasPlaystyle('pinball_wizard')))
+    || (r.id === 'extra_balls2' && (hasPerk('clutch_closer') || hasPlaystyle('overkill_bank')))
+    || (r.id === 'fourth_slot' && run.playstyles.length >= 2)
+    || (r.id === 'swish_x2' && (run.persistentRack.includes('magnet') || hasPlaystyle('pure_sniper')));
   return {
     kind: 'risk',
     category: 'risk',
-    offerKey: 'risk:' + pick.id,
-    perk: pick,
+    offerKey: key,
+    rewardId: r.id,
+    downsideId: d.id,
     crimson: true,
-    icon: pick.icon,
+    icon: r.icon,
     tag: 'RISK & REWARD',
-    name: pick.name,
-    plus: pick.plus,
-    minus: pick.minus,
-    combo: checkCombo('perk', pick.id),
+    name: r.name,
+    plus: r.plus,
+    minus: d.minus,
+    combo: isCombo,
     apply: () => {
-      run.perks[pick.id] = (run.perks[pick.id] || 0) + 1;
-      if (pick.id === 'heavy_quota') {
+      run.riskRewards[r.id] = true;
+      run.riskDownsides[d.id] = true;
+      if (r.id === 'extra_balls2') {
         run.persistentRack.push('standard', 'standard');
       }
     }
@@ -487,6 +521,14 @@ function generateRiskRewardOffer(excludeKeys = new Set()) {
 function markOfferConstraints(offer, usedKeys, catCounts) {
   if (offer.offerKey) usedKeys.add(offer.offerKey);
   if (offer.category) catCounts[offer.category] = (catCounts[offer.category] || 0) + 1;
+  if (offer.rewardId) usedKeys.add('rr_r:' + offer.rewardId);
+  if (offer.downsideId) {
+    usedKeys.add('rr_d:' + offer.downsideId);
+    if (offer.downsideId === 'short_aim') usedKeys.add('perk:long_sight');
+  }
+  if (offer.perk && offer.perk.id === 'long_sight') {
+    usedKeys.add('rr_d:short_aim');
+  }
   if (offer.perk && offer.perk.incompatibleWith) {
     offer.perk.incompatibleWith.forEach((other) => {
       usedKeys.add('perk:' + other);

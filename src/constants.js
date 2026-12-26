@@ -12,10 +12,11 @@ export const BASE_BALLS = {
   dart:     { id: 'dart',     name: 'Dart Ball',   icon: '⚡', color: '#06B6D4', radius: 12.5, desc: 'Small, fast low-gravity laser. Ignores wind & threads tight gaps.',      superName: 'Laser Dart',      superDesc: 'Flatter 0.58x gravity +4 bonus on clean Swish!' },
   split:    { id: 'split',    name: 'Split Ball',  icon: '💠', color: '#38BDF8', radius: 17,   desc: 'Splits into 2 balls right at its peak.',                                 superName: 'Triple Split',    superDesc: 'Splits into 3 balls right at its peak!' },
   magnet:   { id: 'magnet',   name: 'Magnet Ball', icon: '🧲', color: '#FDE047', radius: 17,   desc: 'Locks onto the hoop at its peak and curves straight to the rim.',        superName: 'Super Magnet',    superDesc: 'Stronger hoop lock + x1.5 on clean Swish!' },
-  drop:     { id: 'drop',     name: 'Drop Ball',   icon: '⚓', color: '#38BDF8', radius: 17,   desc: 'Stops horizontally at its peak and drops straight down.',                superName: 'Meteor Drop',     superDesc: 'Faster plunge, smashes obstacles below & scores x2!' }
+  drop:     { id: 'drop',     name: 'Drop Ball',     icon: '⚓', color: '#38BDF8', radius: 17,   desc: 'Stops horizontally at its peak and drops straight down.',                   superName: 'Meteor Drop',     superDesc: 'Faster plunge, smashes obstacles below & scores x2!' },
+  straight: { id: 'straight', name: 'Straight-Shot', icon: '🏹', color: '#A3E635', radius: 15.5, desc: 'Zero-gravity line drive. Ignores wind; x1.5 on bank or bounce makes.',     superName: 'Railgun',         superDesc: 'Smashes Glass & Blockers at full speed + x2.5 on bank or bounce makes!' }
 };
 
-export const SPECIAL_BALL_IDS = ['heavy', 'super', 'ghost', 'ring', 'dart', 'split', 'magnet', 'drop'];
+export const SPECIAL_BALL_IDS = ['heavy', 'super', 'ghost', 'ring', 'dart', 'split', 'magnet', 'drop', 'straight'];
 
 export const PLAYSTYLES = [
   {
@@ -132,13 +133,24 @@ export const CORE_PERKS = [
   { id: 'sweet_spot',    maxStacks: 1, incompatibleWith: [],            gold: true,  name: 'Sweet Spot',    icon: '📌', desc: 'Hitting the front of the backboard banks straight into the center of the hoop!' }
 ];
 
-export const RISK_REWARD_PERKS = [
-  { id: 'short_aim',     maxStacks: 1, incompatibleWith: ['long_sight'], name: 'Short Sight',         icon: '🎯', plus: '+ All shots worth x3',              minus: '- Shorter aim line (65%)' },
-  { id: 'tiny_rim',      maxStacks: 1, incompatibleWith: [],             name: 'Tiny Rim, Big Swish', icon: '💎', plus: '+ Swishes worth x2',                minus: '- Rim is 15% narrower' },
-  { id: 'swish_only',    maxStacks: 1, incompatibleWith: [],             name: 'Swish or Nothing',    icon: '🩸', plus: '+ Swishes refund ball',             minus: '- Rim-ins score 0' },
-  { id: 'heavy_quota',   maxStacks: 1, incompatibleWith: [],             name: 'Heavy Quota',         icon: '📈', plus: '+ 2 extra balls every round',       minus: '- All round goals +20% higher' },
-  { id: 'no_mulligans',  maxStacks: 1, incompatibleWith: [],             name: 'No Mulligans',        icon: '🎲', plus: '+ All round goals 30% lower',       minus: '- No Rerolls in drafts' },
-  { id: 'tunnel_vision', maxStacks: 1, incompatibleWith: [],             name: 'Tunnel Vision',       icon: '👁️', plus: '+ Unlocks a 4th Playstyle slot',    minus: '- Drafts only offer 2 cards' }
+export const RISK_REWARDS = [
+  { id: 'base_plus5',      name: 'Base Power',     icon: '⚡', plus: '+ 5 Base Score on every make' },
+  { id: 'all_x25',         name: 'Big Multiplier', icon: '🎯', plus: '+ All shots worth x2.5' },
+  { id: 'swish_x2',        name: 'Big Swish',      icon: '💎', plus: '+ Swishes worth x2' },
+  { id: 'swish_refund',    name: 'Swish Refund',   icon: '🩸', plus: '+ Swishes refund ball' },
+  { id: 'extra_balls2',    name: 'Heavy Rack',     icon: '📈', plus: '+ 2 extra balls every round' },
+  { id: 'goal_discount30', name: 'Easy Street',    icon: '🎲', plus: '+ All round goals 30% lower' },
+  { id: 'fourth_slot',     name: '4th Playstyle',  icon: '👁️', plus: '+ Unlocks a 4th Playstyle slot' }
+];
+
+export const RISK_DOWNSIDES = [
+  { id: 'cap_lv2',       name: 'Level Cap',        minus: '- Playstyles capped at Lv.2' },
+  { id: 'short_aim',     name: 'Short Sight',      minus: '- Shorter aim line (65%)' },
+  { id: 'tiny_rim',      name: 'Tiny Rim',         minus: '- Rim is 15% narrower' },
+  { id: 'swish_only',    name: 'Swish or Nothing', minus: '- Rim-ins score 0' },
+  { id: 'heavy_quota',   name: 'Heavy Quota',      minus: '- All round goals +20% higher' },
+  { id: 'no_mulligans',  name: 'No Mulligans',     minus: '- No Rerolls in drafts' },
+  { id: 'tunnel_vision', name: 'Tunnel Vision',    minus: '- Drafts only offer 2 cards' }
 ];
 
 export const TEMP_BOOSTS = [
@@ -149,7 +161,7 @@ export const TEMP_BOOSTS = [
   { id: 'double_fever', rounds: 2, name: 'Double Fever', icon: '✨', desc: 'All points x2 for the next 2 rounds!' }
 ];
 
-export const ALL_PERKS = [...CORE_PERKS, ...RISK_REWARD_PERKS];
+export const ALL_PERKS = [...CORE_PERKS];
 
 export const BIOMES = [
   { id: 'sunset',   name: 'Sunset Streetball',    sky: ['#0B1021', '#1D2040', '#70364A', '#C85A32'], floor: ['#1B1F30', '#0F121D'], accent: '#F97316', banner: 'linear-gradient(135deg,#70364A,#C85A32)' },

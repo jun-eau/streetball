@@ -19,7 +19,7 @@ import {
   TRAIL_LEN,
   getTargetForRound
 } from './constants.js';
-import { state, getPlaystyleLevel, hasPlaystyle, isOnFire, hasBossCounter, isSuperBall, getTargetModifierMult } from './state.js';
+import { state, getPlaystyleLevel, hasPlaystyle, isOnFire, hasBossCounter, isSuperBall, hasRiskDownside, getTargetModifierMult } from './state.js';
 
 // Pre-allocated scratch buffers for zero-GC tapered comet ribbon trails
 const MAX_RIBBON_PTS = TRAIL_LEN + 1;
@@ -32,7 +32,6 @@ const ribRY = new Float32Array(MAX_RIBBON_PTS);
 
 function perkCount(id) { return state.run.perks[id] || 0; }
 function hasPerk(id) { return perkCount(id) > 0; }
-function hasRiskDownside(id) { return hasPerk(id) && !state.run.cleansedRisks[id]; }
 function hasBoost(id) { return state.run.activeBoosts.some(b => b.id === id && b.roundsLeft > 0); }
 function hasTwist(t) { return state.run.otTwists.includes(t); }
 
@@ -1101,7 +1100,7 @@ function computeRimWidth() {
 function createHoop(baseX, baseY, idx = 0) {
   const rimW = computeRimWidth();
   const bbStacks = perkCount('big_backboard');
-  const topExt = bbStacks * 45;
+  const topExt = bbStacks * 36;
   const botExt = bbStacks * 6;
   const h = {
     idx,
@@ -1111,7 +1110,7 @@ function createHoop(baseX, baseY, idx = 0) {
     rimLeftX: baseX - rimW * 0.5,
     rimRightX: baseX + rimW * 0.5,
     boardX: baseX + rimW * 0.5 + 10,
-    boardTop: Math.max(CEILING_Y + 8, baseY - BALL_R * 4.2 - topExt),
+    boardTop: Math.max(4, baseY - BALL_R * 4.2 - topExt),
     boardBottom: baseY + BALL_R * 1.3 + botExt,
     netHeight: BALL_R * 3.1,
     net: new VerletNet(5, 5),
@@ -2158,15 +2157,15 @@ function drawHoopsBack(ctx) {
     ctx.save();
     roundedRectPath(ctx, h.boardX, h.boardTop, 9, bh, 3);
     ctx.clip();
-    // Two diagonal flat specular shine stripes
+    // Two diagonal flat specular shine stripes anchored to h.y (no vertical squish)
     ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
     ctx.beginPath();
-    ctx.moveTo(h.boardX - 2, h.boardTop + bh * 0.26); ctx.lineTo(h.boardX + 11, h.boardTop + bh * 0.14);
-    ctx.lineTo(h.boardX + 11, h.boardTop + bh * 0.24); ctx.lineTo(h.boardX - 2, h.boardTop + bh * 0.36);
+    ctx.moveTo(h.boardX - 2, h.y - 42); ctx.lineTo(h.boardX + 11, h.y - 54);
+    ctx.lineTo(h.boardX + 11, h.y - 44); ctx.lineTo(h.boardX - 2, h.y - 32);
     ctx.closePath(); ctx.fill();
     ctx.beginPath();
-    ctx.moveTo(h.boardX - 2, h.boardTop + bh * 0.64); ctx.lineTo(h.boardX + 11, h.boardTop + bh * 0.54);
-    ctx.lineTo(h.boardX + 11, h.boardTop + bh * 0.59); ctx.lineTo(h.boardX - 2, h.boardTop + bh * 0.69);
+    ctx.moveTo(h.boardX - 2, h.y - 6); ctx.lineTo(h.boardX + 11, h.y - 16);
+    ctx.lineTo(h.boardX + 11, h.y - 11); ctx.lineTo(h.boardX - 2, h.y - 1);
     ctx.closePath(); ctx.fill();
     ctx.restore();
     ctx.strokeStyle = '#E2E8F0'; ctx.lineWidth = 2;
@@ -2270,6 +2269,7 @@ function getRibbonColor(b, isOnFireRun) {
   if (b.base === 'split') return '#38BDF8';
   if (b.base === 'magnet') return '#FDE047';
   if (b.base === 'drop') return '#0EA5E9';
+  if (b.base === 'straight') return '#A3E635';
   if (b.base === 'ring') return '#FACC15';
   if (b.base === 'ghost' || b.tempGhost) return '#C4B5FD';
   return '#F97316';
@@ -2462,6 +2462,12 @@ function drawSingleBall(ctx, b) {
     ctx.beginPath(); ctx.arc(r * 0.38, r * 0.38, r * 1.05, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = 'rgba(224, 242, 254, 0.25)';
     ctx.beginPath(); ctx.arc(-r * 0.32, -r * 0.34, r * 0.62, 0, Math.PI * 2); ctx.fill();
+  } else if (b.base === 'straight') {
+    ctx.fillStyle = '#1E293B'; ctx.fillRect(-r, -r, r * 2, r * 2);
+    ctx.fillStyle = '#0F172A';
+    ctx.beginPath(); ctx.arc(r * 0.38, r * 0.38, r * 1.05, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(163, 230, 53, 0.22)';
+    ctx.beginPath(); ctx.arc(-r * 0.32, -r * 0.34, r * 0.66, 0, Math.PI * 2); ctx.fill();
   } else {
     // standard: vibrant orange + dark bottom-right cel shadow + warm upper-left crescent
     ctx.fillStyle = '#F26A1B'; ctx.fillRect(-r, -r, r * 2, r * 2);
@@ -2523,6 +2529,14 @@ function drawSingleBall(ctx, b) {
       ctx.beginPath();
       ctx.moveTo(-r * 0.55, -r * 0.36); ctx.lineTo(-r * 0.06, 0); ctx.lineTo(-r * 0.55, r * 0.36);
       ctx.moveTo(r * 0.02, -r * 0.36); ctx.lineTo(r * 0.50, 0); ctx.lineTo(r * 0.02, r * 0.36);
+      ctx.stroke();
+    } else if (b.base === 'straight') {
+      // Bold neon-lime directional chevron & stripe core
+      ctx.fillStyle = '#A3E635';
+      ctx.fillRect(-r, -r * 0.16, r * 2, r * 0.32);
+      ctx.strokeStyle = '#ECFCCB'; ctx.lineWidth = Math.max(2.0, r * 0.13); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.12, -r * 0.44); ctx.lineTo(r * 0.34, 0); ctx.lineTo(-r * 0.12, r * 0.44);
       ctx.stroke();
     } else if (b.base === 'split') {
       // Crisp inner split-seam divider
