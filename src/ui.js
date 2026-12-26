@@ -6,7 +6,7 @@
 import {
   ALL_PERKS,
   BASE_BALLS,
-  BALL_UPGRADES,
+  BALL_R,
   BIOMES,
   GAUNTLET_ROUNDS,
   OT_BOSS_COUNTERS,
@@ -15,7 +15,7 @@ import {
   TOY_META,
   getCourtPosition
 } from './constants.js';
-import { state, isOnFire } from './state.js';
+import { state, isOnFire, isSuperBall, getMaxPlaystyleSlots, getTargetModifierMult } from './state.js';
 import { sound } from './audio.js';
 
 let initialized = false;
@@ -76,67 +76,32 @@ function fmtNum(n) {
   return Number(n || 0).toLocaleString('en-US');
 }
 
-function isSolarRackActive() {
-  return state.run.activeBoosts.some(b => b.id === 'solar_rack' && b.roundsLeft > 0);
+function hasRiskDownside(id) {
+  return (state.run.perks[id] || 0) > 0 && !state.run.cleansedRisks[id];
 }
 
-function isGhostRackActive() {
-  return state.run.activeBoosts.some(b => b.id === 'ghost_rack' && b.roundsLeft > 0);
+function getBallDisplayName(ballId) {
+  const bDef = BASE_BALLS[ballId];
+  if (!bDef) return ballId;
+  return (isSuperBall(ballId) && bDef.superName) ? bDef.superName : bDef.name;
 }
 
-function isSplitFeverActive() {
-  return state.run.activeBoosts.some(b => b.id === 'split_fever' && b.roundsLeft > 0);
+function getBallTraitNote(ballId) {
+  const bDef = BASE_BALLS[ballId];
+  if (!bDef) return '';
+  return (isSuperBall(ballId) && bDef.superDesc) ? bDef.superDesc : bDef.desc;
 }
 
-function getBallDisplayName(spec, solarRack = isSolarRackActive(), ghostRack = isGhostRackActive(), splitFever = isSplitFeverActive()) {
-  const bDef = BASE_BALLS[spec.base];
-  const baseName = spec.superBase
-    ? (spec.base === 'ring' ? 'Gold Ring Ball' : (spec.base === 'super' ? 'Turbo Superball' : bDef.name))
-    : bDef.name;
-  const parts = [];
-  if (solarRack && spec.ench !== 'solar') parts.push('Solar');
-  if (ghostRack && spec.base !== 'ghost') parts.push('Ghost');
-  if (splitFever) {
-    parts.push(spec.ench === 'split' ? 'Triple Split' : 'Split');
-  }
-  if (spec.ench && !(splitFever && spec.ench === 'split')) {
-    const uDef = BALL_UPGRADES[spec.ench];
-    parts.push(spec.superEnch ? uDef.superName : uDef.name);
-  }
-  parts.push(baseName);
-  return parts.join(' ');
-}
-
-function getBallTraitNote(spec, solarRack = isSolarRackActive(), ghostRack = isGhostRackActive(), splitFever = isSplitFeverActive()) {
-  const notes = [];
-  if (spec.ench) {
-    const uDef = BALL_UPGRADES[spec.ench];
-    notes.push(spec.superEnch ? uDef.superDesc : `${uDef.name}: ${uDef.verb.replace(/^now /, '').replace(/^is /, '')}`);
-  }
-  if (solarRack && spec.ench !== 'solar') {
-    notes.push('Solar Rack: x2 if no floor touch.');
-  }
-  if (ghostRack && spec.base !== 'ghost') {
-    notes.push('Ghost Rack: phases through obstacles.');
-  }
-  if (splitFever) {
-    notes.push(spec.ench === 'split' ? 'Split Fever: upgraded to Triple Split!' : 'Split Fever: splits at peak.');
-  }
-  if (spec.superBase) {
-    notes.push(spec.base === 'ring' ? 'Drops a x3 Gold Ring at peak.' : 'Ultra bouncy, +2x per bounce.');
-  } else if (spec.base !== 'standard' || notes.length === 0) {
-    notes.push(BASE_BALLS[spec.base].desc);
-  }
-  return notes.join(' ');
-}
-
-function getBallDotStyle(spec, solarRack = isSolarRackActive(), ghostRack = isGhostRackActive(), splitFever = isSplitFeverActive()) {
-  const bDef = BASE_BALLS[spec.base];
-  const ringColor = spec.ench ? BALL_UPGRADES[spec.ench].color
-    : (solarRack ? '#FBBF24' : (ghostRack ? '#A78BFA' : (splitFever ? '#38BDF8' : null)));
-  const ringWidth = spec.superEnch ? '2.5px' : '2px';
-  const boxShadow = ringColor ? `0 0 0 ${ringWidth} ${ringColor}` : 'inset 0 -2px 3px rgba(0,0,0,0.35)';
+function getBallDotStyle(ballId) {
+  const bDef = BASE_BALLS[ballId];
+  if (!bDef) return '';
+  const boxShadow = isSuperBall(ballId) ? '0 0 0 2px #FDE047' : 'inset 0 -2px 3px rgba(0,0,0,0.35)';
   return `background:${bDef.color};box-shadow:${boxShadow};`;
+}
+
+function isSmallBall(ballId) {
+  const bDef = BASE_BALLS[ballId];
+  return !!(bDef && (bDef.radius || BALL_R) < BALL_R);
 }
 
 function clearRestartConfirm() {
@@ -387,14 +352,12 @@ function renderBuildSheet() {
   const roundLabel = formatRoundLabel(run);
   buildSubtitleEl.textContent = `${b.name} · ${roundLabel}${run.courtIsHighStakes ? ' · HIGH-STAKES' : ''}`;
 
-  const solarRack = isSolarRackActive();
-  const ghostRack = isGhostRackActive();
-  const splitFever = isSplitFeverActive();
   const sections = [];
 
-  // PLAYSTYLES (X / 3)
-  let psHtml = `<div class="build-section"><div class="build-section-hdr">PLAYSTYLES (${run.playstyles.length} / 3)</div>`;
-  for (let i = 0; i < 3; i++) {
+  // PLAYSTYLES (X / maxSlots)
+  const maxSlots = getMaxPlaystyleSlots();
+  let psHtml = `<div class="build-section"><div class="build-section-hdr">PLAYSTYLES (${run.playstyles.length} / ${maxSlots})</div>`;
+  for (let i = 0; i < maxSlots; i++) {
     const slot = run.playstyles[i];
     if (slot) {
       const def = PLAYSTYLES.find(p => p.id === slot.id);
@@ -486,20 +449,22 @@ function renderBuildSheet() {
   const useLiveQueue = run.phase === 'PLAYING' && run.roundQueue.length > 0;
   const rackList = useLiveQueue ? run.roundQueue : run.persistentRack;
   let rackHtml = `<div class="build-section"><div class="build-section-hdr">BALL RACK (${rackList.length} ${rackList.length === 1 ? 'BALL' : 'BALLS'})</div>`;
-  rackList.forEach((spec, idx) => {
+  rackList.forEach((ballId, idx) => {
     const isNext = useLiveQueue && idx === 0;
+    const isSuper = isSuperBall(ballId);
     const badge = useLiveQueue
       ? `<span class="build-badge ${isNext ? 'next' : 'queue'}">${isNext ? 'NEXT' : `#${idx + 1}`}</span>`
-      : '';
+      : (isSuper ? '<span class="build-badge">SUPER</span>' : '');
+    const dotCls = isSmallBall(ballId) ? 'build-ball-dot small' : 'build-ball-dot';
     rackHtml += `
       <div class="build-item${isNext ? ' next-ball' : ''}">
-        <span class="build-ball-dot" style="${getBallDotStyle(spec, solarRack, ghostRack, splitFever)}"></span>
+        <span class="${dotCls}" style="${getBallDotStyle(ballId)}"></span>
         <div class="build-item-body">
           <div class="build-item-head">
-            <span class="build-item-name">${getBallDisplayName(spec, solarRack, ghostRack, splitFever)}</span>
+            <span class="build-item-name">${getBallDisplayName(ballId)}</span>
             ${badge}
           </div>
-          <div class="build-item-desc">${getBallTraitNote(spec, solarRack, ghostRack, splitFever)}</div>
+          <div class="build-item-desc">${getBallTraitNote(ballId)}</div>
         </div>
       </div>`;
   });
@@ -543,7 +508,18 @@ export function updateHUD() {
   }
 
   if (stakesPillEl) {
-    stakesPillEl.style.display = run.courtIsHighStakes ? 'inline-flex' : 'none';
+    const effMult = getTargetModifierMult(true);
+    if (effMult > 1.005) {
+      stakesPillEl.textContent = `+${Math.round((effMult - 1) * 100)}%`;
+      stakesPillEl.classList.remove('discount');
+      stakesPillEl.style.display = 'inline-flex';
+    } else if (effMult < 0.995) {
+      stakesPillEl.textContent = `-${Math.round((1 - effMult) * 100)}%`;
+      stakesPillEl.classList.add('discount');
+      stakesPillEl.style.display = 'inline-flex';
+    } else {
+      stakesPillEl.style.display = 'none';
+    }
   }
 
   if (run.bossCounter) {
@@ -566,12 +542,14 @@ export function updateHUD() {
   progressFillEl.style.width = `${pct}%`;
   progressFillEl.classList.toggle('cleared', run.roundScore >= run.targetScore);
   progressScoreEl.textContent = `${fmtNum(run.roundScore)} / ${fmtNum(run.targetScore)}`;
-  totalScoreLblEl.textContent = `TOT ${fmtNum(run.totalScore)}`;
+  totalScoreLblEl.textContent = `TOTAL ${fmtNum(run.totalScore)}`;
 
-  // 3 Compact Playstyle Sockets + subtle build-inspector info cue
+  // Compact Playstyle Sockets (3 default, 4 with Tunnel Vision) + subtle build-inspector info cue
   if (playstylesRowEl) {
+    const maxSlots = getMaxPlaystyleSlots();
+    playstylesRowEl.classList.toggle('four-slots', maxSlots >= 4);
     playstylesRowEl.innerHTML = '';
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < maxSlots; i++) {
       const slot = run.playstyles[i];
       const el = document.createElement('span');
       if (slot) {
@@ -608,13 +586,6 @@ export function updateHUD() {
     c.className = 'perk-chip carryover';
     c.textContent = `🏦 +${fmtNum(run.carryoverPts)}`;
     perksRowEl.appendChild(c);
-  }
-
-  if (run.bankFirstShotBonus > 0) {
-    const b = document.createElement('span');
-    b.className = 'perk-chip carryover';
-    b.textContent = `🏦 x${+(1 + run.bankFirstShotBonus).toFixed(1)}`;
-    perksRowEl.appendChild(b);
   }
 
   Object.keys(run.perks).forEach((id) => {
@@ -682,10 +653,65 @@ function showSwapPlaystylePanel(kicker, newOffer, onSwap, onCancel) {
   draftOverlay.classList.add('visible');
 }
 
+function showSwapBallPanel(kicker, newOffer, onSwap, onCancel) {
+  if (!draftOverlay) return;
+  draftKickerEl.textContent = `NEW: ${newOffer.icon} ${newOffer.name}`;
+  draftTitleEl.textContent = 'REPLACE WHICH BALL?';
+
+  const counts = {};
+  state.run.persistentRack.forEach((id) => {
+    counts[id] = (counts[id] || 0) + 1;
+  });
+  const uniqueIds = Object.keys(counts);
+  const filteredIds = uniqueIds.filter(id => id !== newOffer.ballId);
+  const displayIds = filteredIds.length > 0 ? filteredIds : uniqueIds;
+
+  const wrap = document.createElement('div');
+  wrap.className = 'draft-cards';
+
+  displayIds.forEach((ballId) => {
+    const bDef = BASE_BALLS[ballId];
+    if (!bDef) return;
+    const isSuper = isSuperBall(ballId);
+    const btn = document.createElement('button');
+    btn.className = `draft-card${isSuper ? ' gold-card' : ' ball-card'}`;
+    const badgeHtml = isSuper ? '<span class="draft-icon-badge">⚡</span>' : '';
+    const countLabel = `×${counts[ballId]}`;
+    btn.innerHTML = `
+      <div class="draft-icon">${bDef.icon}${badgeHtml}</div>
+      <div class="draft-info">
+        <div class="draft-tag">${isSuper ? 'SUPER · ' : ''}${counts[ballId]} IN RACK</div>
+        <div class="draft-name">${bDef.icon} ${getBallDisplayName(ballId)} (${countLabel})</div>
+        <div class="draft-desc">${getBallTraitNote(ballId)}</div>
+      </div>
+    `;
+    btn.addEventListener('click', () => {
+      sound.unlock();
+      sound.playChime(4);
+      onSwap(ballId);
+    });
+    wrap.appendChild(btn);
+  });
+
+  const cancelBtn = document.createElement('button');
+  cancelBtn.className = 'swap-cancel-btn';
+  cancelBtn.textContent = 'Cancel';
+  cancelBtn.addEventListener('click', () => {
+    sound.unlock();
+    onCancel();
+  });
+  wrap.appendChild(cancelBtn);
+
+  draftContentEl.innerHTML = '';
+  draftContentEl.appendChild(wrap);
+  draftOverlay.classList.add('visible');
+}
+
 export function showDraftOverlay(kicker, title, offers, nextRound) {
   if (!draftOverlay) return;
   draftKickerEl.textContent = kicker;
-  draftTitleEl.textContent = title;
+  const displayTitle = (offers.length === 2 && title === 'PICK 1 UPGRADE') ? 'PICK 1 OF 2' : title;
+  draftTitleEl.textContent = displayTitle;
 
   const wrap = document.createElement('div');
   wrap.className = 'draft-cards';
@@ -695,7 +721,7 @@ export function showDraftOverlay(kicker, title, offers, nextRound) {
       : (offer.kind === 'boost' ? ' boost-card'
       : (offer.crimson ? ' crimson-card'
       : (offer.gold ? ' gold-card'
-      : (offer.kind === 'ball' || offer.kind === 'upgrade' ? ' ball-card' : ''))));
+      : (offer.kind === 'ball' || offer.kind === 'super' ? ' ball-card' : ''))));
     btn.className = `draft-card${cls}`;
     const prevHtml = offer.prevDesc
       ? `<div class="draft-prev">Now (LV.${offer.prevLevel || 1}): ${offer.prevDesc}</div>`
@@ -727,6 +753,15 @@ export function showDraftOverlay(kicker, title, offers, nextRound) {
         );
         return;
       }
+      if (offer.needsBallSwap) {
+        showSwapBallPanel(
+          kicker,
+          offer,
+          (oldBallId) => { if (uiHandlers.onSwapBall) uiHandlers.onSwapBall(oldBallId, offer, nextRound); },
+          () => showDraftOverlay(kicker, title, offers, nextRound)
+        );
+        return;
+      }
       if (uiHandlers.onPickDraft) uiHandlers.onPickDraft(offer, nextRound);
     });
     wrap.appendChild(btn);
@@ -735,7 +770,11 @@ export function showDraftOverlay(kicker, title, offers, nextRound) {
   const rerollBtn = document.createElement('button');
   rerollBtn.type = 'button';
   rerollBtn.className = 'draft-reroll-btn';
-  if (!state.run.draftRerolled) {
+  if (hasRiskDownside('no_mulligans')) {
+    rerollBtn.textContent = '🎲 NO MULLIGANS';
+    rerollBtn.classList.add('locked-risk');
+    rerollBtn.disabled = true;
+  } else if (!state.run.draftRerolled) {
     rerollBtn.textContent = '🎲 REROLL';
     rerollBtn.addEventListener('click', () => {
       sound.unlock();
@@ -806,6 +845,15 @@ export function showRouteForkOverlay(kicker, title, forks, nextRound) {
         );
         return;
       }
+      if (reward.needsBallSwap) {
+        showSwapBallPanel(
+          kicker,
+          reward,
+          (oldBallId) => { if (uiHandlers.onSwapBallRoute) uiHandlers.onSwapBallRoute(oldBallId, fork, nextRound); },
+          () => showRouteForkOverlay(kicker, title, forks, nextRound)
+        );
+        return;
+      }
       if (uiHandlers.onPickRoute) uiHandlers.onPickRoute(fork, nextRound);
     });
     forkGrid.appendChild(card);
@@ -846,14 +894,11 @@ export function showSummaryOverlay(victory) {
 
   if (summaryRackEl) {
     summaryRackEl.innerHTML = '';
-    const solarRack = isSolarRackActive();
-    const ghostRack = isGhostRackActive();
-    const splitFever = isSplitFeverActive();
-    run.persistentRack.forEach((spec) => {
+    run.persistentRack.forEach((ballId) => {
       const dot = document.createElement('span');
-      dot.className = 'summary-ball-dot';
-      dot.style.cssText = getBallDotStyle(spec, solarRack, ghostRack, splitFever);
-      dot.title = getBallDisplayName(spec, solarRack, ghostRack, splitFever);
+      dot.className = isSmallBall(ballId) ? 'summary-ball-dot small' : 'summary-ball-dot';
+      dot.style.cssText = getBallDotStyle(ballId);
+      dot.title = getBallDisplayName(ballId);
       summaryRackEl.appendChild(dot);
     });
   }

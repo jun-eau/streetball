@@ -4,7 +4,6 @@
  * ========================================================================= */
 import {
   BASE_BALLS,
-  BALL_UPGRADES,
   BIOMES,
   OT_BOSS_COUNTERS,
   TOY_META,
@@ -20,7 +19,7 @@ import {
   TRAIL_LEN,
   getTargetForRound
 } from './constants.js';
-import { state, getPlaystyleLevel, hasPlaystyle, isOnFire, hasBossCounter } from './state.js';
+import { state, getPlaystyleLevel, hasPlaystyle, isOnFire, hasBossCounter, isSuperBall, getTargetModifierMult } from './state.js';
 
 // Pre-allocated scratch buffers for zero-GC tapered comet ribbon trails
 const MAX_RIBBON_PTS = TRAIL_LEN + 1;
@@ -1092,7 +1091,7 @@ export function bakeBackground(biomeIdx = state.run.biomeIdx) {
 function computeRimWidth() {
   let mult = 2.25;
   if (hasRiskDownside('tiny_rim')) mult *= 0.85;
-  if (hasBoost('mega_rim')) mult *= 1.25;
+  if (hasBoost('mega_rim')) mult *= 1.40;
   if (state.run.bossType === 'shrink_portals') {
     mult *= Math.max(0.74, 1 - state.run.shrinkCount * 0.065);
   }
@@ -1101,6 +1100,9 @@ function computeRimWidth() {
 
 function createHoop(baseX, baseY, idx = 0) {
   const rimW = computeRimWidth();
+  const bbStacks = perkCount('big_backboard');
+  const topExt = bbStacks * 45;
+  const botExt = bbStacks * 6;
   const h = {
     idx,
     baseX, baseY, x: baseX, y: baseY,
@@ -1109,8 +1111,8 @@ function createHoop(baseX, baseY, idx = 0) {
     rimLeftX: baseX - rimW * 0.5,
     rimRightX: baseX + rimW * 0.5,
     boardX: baseX + rimW * 0.5 + 10,
-    boardTop: baseY - BALL_R * 4.2,
-    boardBottom: baseY + BALL_R * 1.3,
+    boardTop: Math.max(CEILING_Y + 8, baseY - BALL_R * 4.2 - topExt),
+    boardBottom: baseY + BALL_R * 1.3 + botExt,
     netHeight: BALL_R * 3.1,
     net: new VerletNet(5, 5),
     flexOffset: 0, flexVel: 0,
@@ -1161,7 +1163,7 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
   } = state.court;
 
   bakeBackground(run.biomeIdx);
-  run.targetScore = Math.round(getTargetForRound(run.roundNum) * (run.courtTargetMult || 1));
+  run.targetScore = Math.max(1, Math.round(getTargetForRound(run.roundNum) * getTargetModifierMult(true)));
 
   if (!preserveScore) {
     // Cap Carry Over at 50% of next round's goal
@@ -1169,9 +1171,9 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
     run.roundScore = Math.min(run.carryoverPts, maxCarry);
     run.carryoverPts = 0;
 
-    run.roundQueue = run.persistentRack.map(b => ({ base: b.base, ench: b.ench, superEnch: !!b.superEnch, superBase: !!b.superBase }));
+    run.roundQueue = [...run.persistentRack];
     if (hasBoost('loaded_rack')) {
-      for (let k = 0; k < 3; k++) run.roundQueue.push({ base: 'standard', ench: null, superEnch: false, superBase: false });
+      for (let k = 0; k < 2; k++) run.roundQueue.push('standard');
     }
 
     run.shotIndexInRound = 0;
@@ -1271,12 +1273,6 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
     const z = claimZone(['high', 'mid']);
     rings.push({ x: z.x, y: z.y, r: BALL_R * 1.75, hit: false, phase: 0, mult: ringMult });
   }
-  if (!noRings && rmLvl >= 2) {
-    const z = claimZone(['mid', 'high']);
-    const rx = Math.max(WORLD_W * 0.36, Math.min(hoops[0].rimLeftX - 48, z.x + 22));
-    const ry = Math.max(RAINMAKER_Y + 48, Math.min(WORLD_H * 0.56, z.y));
-    rings.push({ x: rx, y: ry, r: BALL_R * 1.75, hit: false, phase: 0.9, mult: ringMult });
-  }
   if (!noRings && hasTwist('DOUBLE RINGS')) {
     rings.push({ x: WORLD_W * 0.44, y: Math.max(RAINMAKER_Y + 55, mainHoopY - 12), r: BALL_R * 1.7, hit: false, phase: 1.5, mult: ringMult });
   }
@@ -1292,9 +1288,9 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
     bouncePads.push({ x: px, w: pw, y: FLOOR_Y, pulse: 0 });
     if (toys.includes('pad')) registerFirstSightPill('pad', px + pw * 0.5, FLOOR_Y - 22);
   }
-  if (toys.includes('wind') || hasTwist('STRONG WIND') || hasRiskDownside('wind_run')) {
+  if (toys.includes('wind') || hasTwist('STRONG WIND')) {
     const dir = (run.roundNum % 2 === 0) ? -1 : 1;
-    run.windX = dir * (hasRiskDownside('wind_run') || hasTwist('STRONG WIND') ? 235 : 195);
+    run.windX = dir * (hasTwist('STRONG WIND') ? 235 : 195);
   }
   if (toys.includes('glass')) {
     const isMidDivider = Math.random() < 0.45 && !zones.mid.used;
@@ -1350,40 +1346,6 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
     const { inX, inY } = spawnPortalPair();
     registerFirstSightPill('portals', inX, inY - 36);
   }
-  if (hasPlaystyle('warp_master') && portals.length === 0) {
-    spawnPortalPair();
-  }
-
-  // Wrecking Crew guarantees 2 (Lv1-2) or 3 (Lv3) spaced Glass Panes in mid/high shot lanes
-  const wcLvl = getPlaystyleLevel('wrecking_crew');
-  if (wcLvl > 0) {
-    const needed = wcLvl >= 3 ? 3 : 2;
-    const minGX = WORLD_W * 0.36;
-    const maxGX = Math.max(minGX + 10, Math.min(WORLD_W * 0.72, hoops[0].rimLeftX - 40));
-    const minGY = RAINMAKER_Y + 52;
-    const maxGY = Math.min(WORLD_H * 0.58, FLOOR_Y - 130);
-    const isClear = (gx, gy) => {
-      for (let i = 0; i < glassPanes.length; i++) {
-        if (Math.hypot(gx - glassPanes[i].x, gy - glassPanes[i].y) < 70) return false;
-      }
-      if (Math.hypot(gx - hoops[0].x, gy - hoops[0].y) < 52) return false;
-      return true;
-    };
-    let attempts = 0;
-    while (glassPanes.length < needed && attempts < 40) {
-      attempts++;
-      const gx = minGX + Math.random() * (maxGX - minGX);
-      const gy = minGY + Math.random() * (maxGY - minGY);
-      if (isClear(gx, gy)) {
-        glassPanes.push({ x: gx, y: gy, w: 10, h: 78, broken: false });
-      }
-    }
-    const fallbackCols = [minGX, (minGX + maxGX) * 0.5, maxGX];
-    const fallbackRows = [minGY + 40, Math.min(maxGY, minGY + 115), minGY + 65];
-    for (let k = 0; glassPanes.length < needed && k < fallbackCols.length; k++) {
-      glassPanes.push({ x: fallbackCols[k], y: fallbackRows[k], w: 10, h: 78, broken: false });
-    }
-  }
   if (toys.includes('boost')) {
     const z = claimZone(['mid', 'high']);
     const by = Math.min(z.y, WORLD_H * 0.60);
@@ -1414,17 +1376,17 @@ export function pickBallSpawn(isSolvableFn = () => true) {
     return null;
   }
 
-  const spec = run.roundQueue[0];
+  const base = run.roundQueue[0];
   const minX = WORLD_W * 0.22;
   const maxX = Math.min(WORLD_W * 0.46, hoops[0].rimLeftX - BALL_R * 4.2);
-  const minY = spec.base === 'heavy' ? WORLD_H * 0.48 : WORLD_H * 0.50;
+  const minY = base === 'heavy' ? WORLD_H * 0.48 : WORLD_H * 0.50;
   const maxY = Math.min(FLOOR_Y - BALL_R * 2.5, WORLD_H * 0.70);
 
   let sx = minX + Math.random() * Math.max(8, maxX - minX);
   let sy = minY + Math.random() * Math.max(8, maxY - minY);
 
   for (let attempt = 0; attempt < 14; attempt++) {
-    if (isSolvableFn(sx, sy, spec.base)) break;
+    if (isSolvableFn(sx, sy, base)) break;
     sx = minX + Math.random() * Math.max(8, maxX - minX);
     sy = minY + Math.random() * Math.max(8, maxY - minY);
   }
@@ -1436,12 +1398,9 @@ export function pickBallSpawn(isSolvableFn = () => true) {
     }
   }
 
-  const rMult = spec.ench === 'giant' ? (spec.superEnch ? 1.5 : 1.3) : 1.0;
+  const r = (BASE_BALLS[base] && BASE_BALLS[base].radius) || BALL_R;
   state.readyBall = {
-    base: spec.base,
-    ench: spec.ench,
-    superEnch: !!spec.superEnch,
-    superBase: !!spec.superBase,
+    base,
     tempGhost: false,
     tempSmasher: false,
     hitLeftWall: false,
@@ -1450,13 +1409,15 @@ export function pickBallSpawn(isSolvableFn = () => true) {
     ringsPassed: 0,
     phasedRefs: [],
     phasedCount: 0,
-    backspinGripped: false,
     usedPortal: false,
-    warpSmasher: false,
-    smashedCount: 0,
+    magnetLocked: false,
+    dropTriggered: false,
+    hasApex: false,
+    apexX: 0,
+    apexY: 0,
     x: sx, y: sy,
     vx: 0, vy: 0,
-    r: BALL_R * rMult,
+    r,
     angle: 0, omega: 0,
     state: 'READY',
     touchedRim: false,
@@ -2223,15 +2184,15 @@ function drawHoopsBack(ctx) {
     ctx.closePath();
     ctx.fill();
 
-    // Shooter's target box (bold red; crisp cyan for Bank Shot Pro)
+    // Shooter's target box anchored to rim (bold red; crisp cyan for Bank Shot Pro)
     if (isBankPro) {
       ctx.fillStyle = 'rgba(34, 211, 238, 0.30)';
-      ctx.fillRect(h.boardX - 4, h.y - BALL_R * 1.75, 10, BALL_R * 2.2);
+      ctx.fillRect(h.boardX - 4, h.y - 36, 10, 34);
       ctx.strokeStyle = '#22D3EE'; ctx.lineWidth = 2.2;
-      ctx.strokeRect(h.boardX - 2.5, h.y - BALL_R * 1.55, 6.5, BALL_R * 1.8);
+      ctx.strokeRect(h.boardX - 2.5, h.y - 34, 6.5, 30);
     } else {
       ctx.fillStyle = '#EF4444';
-      ctx.fillRect(h.boardX - 1.5, h.y - BALL_R * 1.45, 3.5, BALL_R * 1.55);
+      ctx.fillRect(h.boardX - 1.5, h.y - 34, 3.5, 30);
     }
     ctx.restore();
   }
@@ -2301,14 +2262,16 @@ function drawHoopsFront(ctx) {
   }
 }
 
-function getRibbonColor(b, isSupernova, isSolar, isOnFireRun) {
-  if (isSupernova) return '#38BDF8';
-  if (isSolar) return '#FBBF24';
+function getRibbonColor(b, isOnFireRun) {
+  if (b.base === 'drop' && b.dropTriggered && isSuperBall('drop')) return '#F97316';
   if (isOnFireRun) return '#FB923C';
   if (b.base === 'super') return '#E879F9';
   if (b.base === 'dart') return '#22D3EE';
+  if (b.base === 'split') return '#38BDF8';
+  if (b.base === 'magnet') return '#FDE047';
+  if (b.base === 'drop') return '#0EA5E9';
+  if (b.base === 'ring') return '#FACC15';
   if (b.base === 'ghost' || b.tempGhost) return '#C4B5FD';
-  if (b.ench === 'backspin') return '#34D399';
   return '#F97316';
 }
 
@@ -2359,14 +2322,11 @@ function drawRibbonTrail(ctx, b, outerColor) {
 
 function drawSingleBall(ctx, b) {
   const run = state.run;
-  const isSupernova = b.ench === 'solar' && b.superEnch;
-  const isSolar = b.ench === 'solar' || hasBoost('solar_rack');
   const isOnFireRun = isOnFire();
-  const hasGhostRack = hasBoost('ghost_rack');
-  const hasSplitFever = hasBoost('split_fever');
+  const isSuper = isSuperBall(b.base);
   const r = b.r;
 
-  drawRibbonTrail(ctx, b, getRibbonColor(b, isSupernova, isSolar, isOnFireRun));
+  drawRibbonTrail(ctx, b, getRibbonColor(b, isOnFireRun));
 
   ctx.save();
   ctx.translate(b.x, b.y);
@@ -2381,7 +2341,7 @@ function drawSingleBall(ctx, b) {
   }
 
   // Visual tell: Pure Sniper golden crosshair ring on non-split balls
-  if (hasPlaystyle('pure_sniper') && !b.hasSplit && b.ench !== 'split' && (b.state === 'READY' || b.state === 'FLYING')) {
+  if (hasPlaystyle('pure_sniper') && !b.hasSplit && b.base !== 'split' && (b.state === 'READY' || b.state === 'FLYING')) {
     const cr = r + 7;
     ctx.strokeStyle = 'rgba(253, 224, 71, 0.62)';
     ctx.lineWidth = 1.6;
@@ -2402,65 +2362,21 @@ function drawSingleBall(ctx, b) {
     ctx.beginPath(); ctx.moveTo(-6, cy - 3); ctx.lineTo(0, cy + 3); ctx.lineTo(6, cy - 3); ctx.stroke();
   }
 
-  // Clean Upgrade Overlays (one unmistakable geometric tell per upgrade)
-  if (isSolar) {
+  // Distinct Geometric Overlays for Split / Magnet / Meteor Drop
+  if (b.base === 'magnet') {
     ctx.save();
-    ctx.rotate(run.clock * (isSupernova ? 3.2 : 1.9));
-    ctx.fillStyle = isSupernova ? '#38BDF8' : '#FBBF24';
-    const spikeR = r + (isSupernova ? 8 : 6.5);
-    const baseR = r + 1;
-    for (let s = 0; s < 6; s++) {
-      const a = (s / 6) * Math.PI * 2;
-      ctx.beginPath();
-      ctx.moveTo(Math.cos(a - 0.16) * baseR, Math.sin(a - 0.16) * baseR);
-      ctx.lineTo(Math.cos(a) * spikeR, Math.sin(a) * spikeR);
-      ctx.lineTo(Math.cos(a + 0.16) * baseR, Math.sin(a + 0.16) * baseR);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.restore();
-  }
-  if (b.ench === 'magnet') {
-    ctx.save();
-    ctx.rotate(run.clock * (b.superEnch ? 3.4 : 2.2));
-    ctx.strokeStyle = '#FDE047';
-    ctx.lineWidth = b.superEnch ? 3.2 : 2.4;
+    ctx.rotate(run.clock * (b.magnetLocked ? 4.2 : 2.2));
+    ctx.strokeStyle = b.magnetLocked ? '#FEF08A' : '#FDE047';
+    ctx.lineWidth = b.magnetLocked ? 3.2 : 2.2;
     ctx.setLineDash([5, 4]);
-    ctx.beginPath(); ctx.arc(0, 0, r + 4, 0.25, Math.PI - 0.25); ctx.stroke();
-    ctx.beginPath(); ctx.arc(0, 0, r + 4, Math.PI + 0.25, Math.PI * 2 - 0.25); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, r + (b.magnetLocked ? 5 : 4), 0.25, Math.PI - 0.25); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, r + (b.magnetLocked ? 5 : 4), Math.PI + 0.25, Math.PI * 2 - 0.25); ctx.stroke();
     ctx.restore();
   }
-  if (b.ench === 'backspin') {
-    ctx.save();
-    ctx.rotate(-run.clock * (b.superEnch ? 9 : 6.5));
-    ctx.strokeStyle = b.superEnch ? '#6EE7B7' : '#34D399';
-    ctx.lineWidth = b.superEnch ? 3.0 : 2.4;
-    ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.arc(0, 0, r + 3, 0.2, Math.PI * 0.85); ctx.stroke();
-    ctx.beginPath(); ctx.arc(0, 0, r + 3, Math.PI + 0.2, Math.PI * 1.85); ctx.stroke();
-    ctx.restore();
-  }
-  if (b.ench === 'giant') {
-    ctx.strokeStyle = '#F43F5E';
-    ctx.lineWidth = 2.6;
-    ctx.beginPath(); ctx.arc(0, 0, r + 2, 0, Math.PI * 2); ctx.stroke();
-    if (b.superEnch) {
-      ctx.strokeStyle = 'rgba(244, 63, 94, 0.65)';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath(); ctx.arc(0, 0, r + 5.5, 0, Math.PI * 2); ctx.stroke();
-    }
-  }
-  if (hasGhostRack && b.base !== 'ghost') {
-    ctx.strokeStyle = 'rgba(167, 139, 250, 0.78)';
-    ctx.lineWidth = 2.2;
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath(); ctx.arc(0, 0, r + 6.5, 0, Math.PI * 2); ctx.stroke();
-    ctx.setLineDash([]);
-  }
-  if (b.ench === 'split' || hasSplitFever) {
+  if (b.base === 'split') {
     const a = run.clock * 4;
     ctx.fillStyle = '#38BDF8';
-    const cnt = (b.superEnch || (b.ench === 'split' && hasSplitFever)) ? 3 : 2;
+    const cnt = isSuper ? 3 : 2;
     for (let k = 0; k < cnt; k++) {
       const ang = a + (k / cnt) * Math.PI * 2;
       ctx.save();
@@ -2470,12 +2386,26 @@ function drawSingleBall(ctx, b) {
       ctx.restore();
     }
   }
+  if (b.base === 'drop' && b.dropTriggered && isSuper) {
+    ctx.strokeStyle = '#F97316';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath(); ctx.arc(0, 0, r + 4.5, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.72)';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath(); ctx.arc(0, 0, r + 7.5, 0, Math.PI * 2); ctx.stroke();
+  }
 
-  // Ball Alpha (Ghost / tempGhost / Ghost Rack)
+  // Subtle crisp golden outer halo ring for any SUPER evolution
+  if (isSuper) {
+    ctx.strokeStyle = '#FDE047';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.arc(0, 0, r + 2.6, 0, Math.PI * 2); ctx.stroke();
+  }
+
+  // Ball Alpha (Ghost / tempGhost)
   if (b.base === 'ghost' || b.tempGhost) ctx.globalAlpha = 0.72;
-  else if (hasGhostRack) ctx.globalAlpha = 0.82;
 
-  // Cel-Shaded Base Ball Body (6 distinct flat-2D identities)
+  // Cel-Shaded Base Ball Body (9 distinct flat-2D identities)
   ctx.save();
   ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.clip();
 
@@ -2513,6 +2443,25 @@ function drawSingleBall(ctx, b) {
     ctx.beginPath(); ctx.arc(r * 0.42, r * 0.42, r * 1.05, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = 'rgba(207, 250, 254, 0.45)';
     ctx.beginPath(); ctx.arc(-r * 0.34, -r * 0.34, r * 0.65, 0, Math.PI * 2); ctx.fill();
+  } else if (b.base === 'split') {
+    ctx.fillStyle = '#38BDF8'; ctx.fillRect(-r, -r, r * 2, r * 2);
+    ctx.fillStyle = '#0284C7';
+    ctx.beginPath(); ctx.arc(r * 0.42, r * 0.42, r * 1.05, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.42)';
+    ctx.beginPath(); ctx.arc(-r * 0.32, -r * 0.34, r * 0.68, 0, Math.PI * 2); ctx.fill();
+  } else if (b.base === 'magnet') {
+    ctx.fillStyle = '#FACC15'; ctx.fillRect(-r, -r, r * 2, r * 2);
+    ctx.fillStyle = '#B45309';
+    ctx.beginPath(); ctx.arc(r * 0.42, r * 0.42, r * 1.05, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(254, 249, 195, 0.48)';
+    ctx.beginPath(); ctx.arc(-r * 0.32, -r * 0.32, r * 0.68, 0, Math.PI * 2); ctx.fill();
+  } else if (b.base === 'drop') {
+    ctx.fillStyle = (b.dropTriggered && isSuper) ? '#EA580C' : '#0EA5E9';
+    ctx.fillRect(-r, -r, r * 2, r * 2);
+    ctx.fillStyle = (b.dropTriggered && isSuper) ? '#7C2D12' : '#1E293B';
+    ctx.beginPath(); ctx.arc(r * 0.38, r * 0.38, r * 1.05, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.25)';
+    ctx.beginPath(); ctx.arc(-r * 0.32, -r * 0.34, r * 0.62, 0, Math.PI * 2); ctx.fill();
   } else {
     // standard: vibrant orange + dark bottom-right cel shadow + warm upper-left crescent
     ctx.fillStyle = '#F26A1B'; ctx.fillRect(-r, -r, r * 2, r * 2);
@@ -2525,49 +2474,89 @@ function drawSingleBall(ctx, b) {
   }
 
   // Rotating Curved Seams & Motifs
-  ctx.rotate(b.angle);
-  if (b.base === 'heavy') {
-    ctx.fillStyle = '#CBD5E1';
-    ctx.strokeStyle = '#1E293B'; ctx.lineWidth = 1;
-    for (let k = 0; k < 4; k++) {
-      const ang = (k / 4) * Math.PI * 2 + Math.PI * 0.25;
-      ctx.beginPath(); ctx.arc(Math.cos(ang) * r * 0.60, Math.sin(ang) * r * 0.60, 2.2, 0, Math.PI * 2);
-      ctx.fill(); ctx.stroke();
-    }
-  } else if (b.base === 'super') {
-    ctx.strokeStyle = '#F5D0FE'; ctx.lineWidth = Math.max(1.8, r * 0.11); ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.arc(0, -r * 0.72, r * 0.66, 0.35, Math.PI - 0.35); ctx.stroke();
-    ctx.beginPath(); ctx.arc(0, r * 0.72, r * 0.66, Math.PI + 0.35, Math.PI * 2 - 0.35); ctx.stroke();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.beginPath(); ctx.arc(-r * 0.34, -r * 0.36, r * 0.16, 0, Math.PI * 2); ctx.fill();
-  } else if (b.base === 'ghost' || b.tempGhost) {
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)'; ctx.lineWidth = 1.6;
-    ctx.beginPath(); ctx.arc(0, 0, r * 0.62, 0, Math.PI * 2); ctx.stroke();
-  } else if (b.base === 'ring') {
-    ctx.strokeStyle = '#B45309'; ctx.lineWidth = Math.max(1.5, r * 0.08);
-    ctx.beginPath(); ctx.moveTo(-r, 0); ctx.lineTo(r, 0); ctx.stroke();
-    ctx.beginPath(); ctx.arc(-r * 0.88, 0, r * 0.78, -Math.PI * 0.42, Math.PI * 0.42); ctx.stroke();
-    ctx.beginPath(); ctx.arc(r * 0.88, 0, r * 0.78, Math.PI * 0.58, Math.PI * 1.42); ctx.stroke();
-    ctx.strokeStyle = '#FEF08A'; ctx.lineWidth = 2.2;
-    ctx.beginPath(); ctx.arc(0, 0, r * 0.48, 0, Math.PI * 2); ctx.stroke();
-  } else if (b.base === 'dart') {
-    ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = Math.max(2.0, r * 0.12); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  if (b.base === 'drop') {
+    // Keep downward chevron oriented cleanly downward for instant readability
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = Math.max(2.6, r * 0.16);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.moveTo(-r * 0.55, -r * 0.36); ctx.lineTo(-r * 0.06, 0); ctx.lineTo(-r * 0.55, r * 0.36);
-    ctx.moveTo(r * 0.02, -r * 0.36); ctx.lineTo(r * 0.50, 0); ctx.lineTo(r * 0.02, r * 0.36);
+    ctx.moveTo(-r * 0.42, -r * 0.16);
+    ctx.lineTo(0, r * 0.28);
+    ctx.lineTo(r * 0.42, -r * 0.16);
+    ctx.stroke();
+    ctx.strokeStyle = (b.dropTriggered && isSuper) ? '#FEF08A' : '#BAE6FD';
+    ctx.lineWidth = Math.max(1.8, r * 0.1);
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.28, -r * 0.48);
+    ctx.lineTo(0, -r * 0.18);
+    ctx.lineTo(r * 0.28, -r * 0.48);
     ctx.stroke();
   } else {
-    // True curved basketball seam arcs in #1E1B2E
-    ctx.strokeStyle = '#1E1B2E';
-    ctx.lineWidth = Math.max(1.6, r * 0.095);
-    ctx.beginPath(); ctx.moveTo(-r, 0); ctx.lineTo(r, 0); ctx.stroke();
-    ctx.beginPath(); ctx.arc(-r * 0.92, 0, r * 0.82, -Math.PI * 0.42, Math.PI * 0.42); ctx.stroke();
-    ctx.beginPath(); ctx.arc(r * 0.92, 0, r * 0.82, Math.PI * 0.58, Math.PI * 1.42); ctx.stroke();
+    ctx.rotate(b.angle);
+    if (b.base === 'heavy') {
+      ctx.fillStyle = '#CBD5E1';
+      ctx.strokeStyle = '#1E293B'; ctx.lineWidth = 1;
+      for (let k = 0; k < 4; k++) {
+        const ang = (k / 4) * Math.PI * 2 + Math.PI * 0.25;
+        ctx.beginPath(); ctx.arc(Math.cos(ang) * r * 0.60, Math.sin(ang) * r * 0.60, 2.2, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke();
+      }
+    } else if (b.base === 'super') {
+      ctx.strokeStyle = '#F5D0FE'; ctx.lineWidth = Math.max(1.8, r * 0.11); ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(0, -r * 0.72, r * 0.66, 0.35, Math.PI - 0.35); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, r * 0.72, r * 0.66, Math.PI + 0.35, Math.PI * 2 - 0.35); ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath(); ctx.arc(-r * 0.34, -r * 0.36, r * 0.16, 0, Math.PI * 2); ctx.fill();
+    } else if (b.base === 'ghost' || b.tempGhost) {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(0, 0, r * 0.62, 0, Math.PI * 2); ctx.stroke();
+    } else if (b.base === 'ring') {
+      ctx.strokeStyle = '#B45309'; ctx.lineWidth = Math.max(1.5, r * 0.08);
+      ctx.beginPath(); ctx.moveTo(-r, 0); ctx.lineTo(r, 0); ctx.stroke();
+      ctx.beginPath(); ctx.arc(-r * 0.88, 0, r * 0.78, -Math.PI * 0.42, Math.PI * 0.42); ctx.stroke();
+      ctx.beginPath(); ctx.arc(r * 0.88, 0, r * 0.78, Math.PI * 0.58, Math.PI * 1.42); ctx.stroke();
+      ctx.strokeStyle = '#FEF08A'; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.arc(0, 0, r * 0.48, 0, Math.PI * 2); ctx.stroke();
+    } else if (b.base === 'dart') {
+      ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = Math.max(2.0, r * 0.12); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.55, -r * 0.36); ctx.lineTo(-r * 0.06, 0); ctx.lineTo(-r * 0.55, r * 0.36);
+      ctx.moveTo(r * 0.02, -r * 0.36); ctx.lineTo(r * 0.50, 0); ctx.lineTo(r * 0.02, r * 0.36);
+      ctx.stroke();
+    } else if (b.base === 'split') {
+      // Crisp inner split-seam divider
+      ctx.strokeStyle = '#0369A1'; ctx.lineWidth = Math.max(2.4, r * 0.14);
+      ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(0, r); ctx.stroke();
+      ctx.strokeStyle = '#E0F2FE'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(0, -r + 2); ctx.lineTo(0, r - 2); ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath(); ctx.arc(-r * 0.42, 0, r * 0.14, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(r * 0.42, 0, r * 0.14, 0, Math.PI * 2); ctx.fill();
+    } else if (b.base === 'magnet') {
+      // Crisp dark horseshoe / polarity bands
+      ctx.strokeStyle = '#1E293B'; ctx.lineWidth = Math.max(3.2, r * 0.2); ctx.lineCap = 'butt';
+      ctx.beginPath(); ctx.arc(0, -r * 0.04, r * 0.44, Math.PI * 0.08, Math.PI * 0.92, true); ctx.stroke();
+      ctx.strokeStyle = '#EF4444'; ctx.lineWidth = Math.max(2.6, r * 0.16);
+      ctx.beginPath(); ctx.moveTo(-r * 0.42, -r * 0.02); ctx.lineTo(-r * 0.42, r * 0.28); ctx.stroke();
+      ctx.strokeStyle = '#38BDF8';
+      ctx.beginPath(); ctx.moveTo(r * 0.42, -r * 0.02); ctx.lineTo(r * 0.42, r * 0.28); ctx.stroke();
+      ctx.fillStyle = '#F8FAFC';
+      ctx.fillRect(-r * 0.42 - 1.8, r * 0.28, 3.6, r * 0.16);
+      ctx.fillRect(r * 0.42 - 1.8, r * 0.28, 3.6, r * 0.16);
+    } else {
+      // standard: True curved basketball seam arcs in #1E1B2E
+      ctx.strokeStyle = '#1E1B2E';
+      ctx.lineWidth = Math.max(1.6, r * 0.095);
+      ctx.beginPath(); ctx.moveTo(-r, 0); ctx.lineTo(r, 0); ctx.stroke();
+      ctx.beginPath(); ctx.arc(-r * 0.92, 0, r * 0.82, -Math.PI * 0.42, Math.PI * 0.42); ctx.stroke();
+      ctx.beginPath(); ctx.arc(r * 0.92, 0, r * 0.82, Math.PI * 0.58, Math.PI * 1.42); ctx.stroke();
+    }
   }
   ctx.restore();
 
   // Crisp outer perimeter stroke
-  ctx.strokeStyle = b.base === 'heavy' ? '#1E293B' : (b.base === 'ghost' || b.tempGhost ? '#DDD6FE' : 'rgba(15, 23, 42, 0.55)');
+  ctx.strokeStyle = b.base === 'heavy' ? '#1E293B' : (b.base === 'ghost' || b.tempGhost ? '#DDD6FE' : (b.base === 'drop' && b.dropTriggered && isSuper ? '#FEF08A' : 'rgba(15, 23, 42, 0.55)'));
   ctx.lineWidth = b.base === 'heavy' ? 2.2 : 1.5;
   ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
 
@@ -2618,6 +2607,58 @@ function drawLivingApexAim(ctx, aimPreview) {
     }
     ctx.globalAlpha = 1;
 
+    if (aimPreview.contacts && aimPreview.contacts.length > 0) {
+      for (let i = 0; i < aimPreview.contacts.length; i++) {
+        const c = aimPreview.contacts[i];
+        if (c.kind === 'bounce') {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(7, 11, 22, 0.72)';
+          ctx.lineWidth = 3.4;
+          ctx.beginPath(); ctx.arc(c.x, c.y, 6, 0, Math.PI * 2); ctx.stroke();
+          ctx.strokeStyle = '#67E8F9';
+          ctx.lineWidth = 1.9;
+          ctx.beginPath(); ctx.arc(c.x, c.y, 6, 0, Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath(); ctx.arc(c.x, c.y, 2, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        } else if (c.kind === 'smash') {
+          const s = 6;
+          ctx.save();
+          ctx.translate(c.x, c.y);
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = 'rgba(7, 11, 22, 0.8)';
+          ctx.lineWidth = 4.2;
+          ctx.beginPath();
+          ctx.moveTo(-s, -s); ctx.lineTo(s, s);
+          ctx.moveTo(s, -s); ctx.lineTo(-s, s);
+          ctx.stroke();
+          ctx.strokeStyle = '#FDE047';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.moveTo(-s, -s); ctx.lineTo(s, s);
+          ctx.moveTo(s, -s); ctx.lineTo(-s, s);
+          ctx.stroke();
+          ctx.restore();
+        } else if (c.kind === 'phase') {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(196, 181, 253, 0.9)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath(); ctx.arc(c.x, c.y, 7, 0, Math.PI * 2); ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        } else if (c.kind === 'stop') {
+          ctx.save();
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+          ctx.strokeStyle = 'rgba(251, 191, 36, 0.85)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.arc(c.x, c.y, 3.5, 0, Math.PI * 2);
+          ctx.fill(); ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
+
     if (aimPreview.apex) {
       const ap = aimPreview.apex;
       const inRain = hasPlaystyle('rainmaker') && ap.y <= RAINMAKER_Y;
@@ -2640,11 +2681,55 @@ function drawLivingApexAim(ctx, aimPreview) {
       ctx.strokeRect(-s * 0.5, -s * 0.5, s, s);
       ctx.restore();
 
-      if (readyBall.ench === 'split' || hasBoost('split_fever')) {
-        const isTripleSplit = readyBall.superEnch || (readyBall.ench === 'split' && hasBoost('split_fever'));
-        const gBase = readyBall.base === 'dart' ? 0.68 : (readyBall.base === 'heavy' ? 1.5 : 1.0);
+      if (readyBall.base === 'drop') {
+        const isLong = hasPerk('long_sight');
+        let endY = ap.y + 70;
+        if (isLong && pts.length > 0) {
+          const lastPt = pts[pts.length - 1];
+          if (lastPt.y > ap.y) endY = lastPt.y;
+        }
+        ctx.save();
+        ctx.strokeStyle = isSuperBall('drop') ? '#F97316' : '#38BDF8';
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath(); ctx.moveTo(ap.x, ap.y); ctx.lineTo(ap.x, endY); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(ap.x - 6, endY - 7); ctx.lineTo(ap.x, endY + 2); ctx.lineTo(ap.x + 6, endY - 7);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (readyBall.base === 'magnet') {
+        const hoops = state.court.hoops;
+        const targetHoop = hoops.find(h => !h.twinLocked && !h.shielded) || hoops[0];
+        ctx.save();
+        ctx.strokeStyle = '#FDE047';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.arc(ap.x, ap.y, 12 + Math.sin(run.clock * 8) * 1.5, 0, Math.PI * 2); ctx.stroke();
+        if (!hasPerk('long_sight') && targetHoop) {
+          const tx = targetHoop.x, ty = targetHoop.y - 6;
+          const dx = tx - ap.x, dy = ty - ap.y;
+          const d = Math.hypot(dx, dy) || 1;
+          const len = Math.min(72, d * 0.48);
+          const ex = ap.x + (dx / d) * len;
+          const ey = ap.y + (dy / d) * len;
+          const cx = (ap.x + ex) * 0.5 + (dy / d) * 10;
+          const cy = (ap.y + ey) * 0.5 - (dx / d) * 10;
+          ctx.strokeStyle = 'rgba(253, 224, 71, 0.85)';
+          ctx.lineWidth = 2.2;
+          ctx.setLineDash([4, 5]);
+          ctx.beginPath(); ctx.moveTo(ap.x, ap.y); ctx.quadraticCurveTo(cx, cy, ex, ey); ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        ctx.restore();
+      }
+
+      if (readyBall.base === 'split') {
+        const isTripleSplit = isSuperBall('split');
+        const gBase = 1.0;
         const g = GRAVITY * gBase * (hasTwist('LOW-G') ? 0.72 : 1.0) * (hasBossCounter('heavy_air') ? 1.25 : 1.0);
-        const wind = (readyBall.base === 'heavy' || readyBall.base === 'dart') ? 0 : run.windX;
+        const wind = run.windX;
         for (let k = 1; k <= 5; k++) {
           const dtF = k * 0.055;
           const fx1 = ap.x + ap.vx * 1.12 * dtF + 0.5 * wind * dtF * dtF;
@@ -2685,17 +2770,17 @@ function drawRackAndCrowd(ctx, dt) {
   const rackY = FLOOR_Y + 52;
   const maxShow = Math.min(run.roundQueue.length, 11);
   for (let i = 0; i < maxShow; i++) {
-    const spec = run.roundQueue[i];
-    const bDef = BASE_BALLS[spec.base];
-    const r = i === 0 ? 10.5 : 8.5;
+    const ballId = run.roundQueue[i];
+    const bDef = BASE_BALLS[ballId];
+    const sizeRatio = (bDef.radius || BALL_R) / BALL_R;
+    const r = (i === 0 ? 10.5 : 8.5) * sizeRatio;
     const bx = startX + i * 24;
-    const jiggle = spec.base === 'super' ? Math.abs(Math.sin(run.clock * 6 + i)) * 3.5 : 0;
+    const jiggle = ballId === 'super' ? Math.abs(Math.sin(run.clock * 6 + i)) * 3.5 : 0;
 
-    if (spec.ench || hasBoost('solar_rack') || hasBoost('ghost_rack') || hasBoost('split_fever')) {
-      ctx.strokeStyle = spec.ench ? BALL_UPGRADES[spec.ench].color
-        : (hasBoost('solar_rack') ? '#FBBF24' : (hasBoost('ghost_rack') ? '#A78BFA' : '#38BDF8'));
-      ctx.lineWidth = spec.superEnch ? 3.0 : 2.2;
-      ctx.beginPath(); ctx.arc(bx, rackY - jiggle, r + 3, 0, Math.PI * 2); ctx.stroke();
+    if (isSuperBall(ballId)) {
+      ctx.strokeStyle = '#FDE047';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.arc(bx, rackY - jiggle, r + 2.6, 0, Math.PI * 2); ctx.stroke();
     }
 
     ctx.fillStyle = bDef.color;
@@ -2707,27 +2792,10 @@ function drawRackAndCrowd(ctx, dt) {
   if (state.readyBall && run.phase === 'PLAYING') {
     const rb = state.readyBall;
     const bDef = BASE_BALLS[rb.base];
-    const parts = [];
-    if (rb.ench) {
-      const uDef = BALL_UPGRADES[rb.ench];
-      parts.push(rb.superEnch ? uDef.superName : uDef.name);
-    }
-    if (rb.superBase) {
-      parts.push(rb.base === 'ring' ? 'GOLD RING BALL' : (rb.base === 'super' ? 'TURBO SUPERBALL' : bDef.name));
-    } else {
-      parts.push(bDef.name);
-    }
+    const isSuper = isSuperBall(rb.base);
+    const displayName = (isSuper && bDef.superName) ? bDef.superName : bDef.name;
     const leftCount = run.roundQueue.length;
-    let label = `${parts.join(' ').toUpperCase()} · ${leftCount} LEFT`;
-    if (hasBoost('solar_rack') && rb.ench !== 'solar') {
-      label += ' · SOLAR';
-    }
-    if (hasBoost('ghost_rack') && rb.base !== 'ghost') {
-      label += ' · GHOST';
-    }
-    if (hasBoost('split_fever')) {
-      label += rb.ench === 'split' ? ' · TRIPLE SPLIT' : ' · SPLIT';
-    }
+    const label = `${displayName.toUpperCase()} · ${leftCount} LEFT`;
 
     ctx.save();
     ctx.globalAlpha = state.input.active ? 0.24 : 1;
@@ -2747,17 +2815,17 @@ function drawRackAndCrowd(ctx, dt) {
 
     const dotX = pillX + 13;
     const dotY = pillY + pillH * 0.5;
-    if (rb.ench || hasBoost('solar_rack') || hasBoost('ghost_rack') || hasBoost('split_fever')) {
-      ctx.strokeStyle = rb.ench ? BALL_UPGRADES[rb.ench].color
-        : (hasBoost('solar_rack') ? '#FBBF24' : (hasBoost('ghost_rack') ? '#A78BFA' : '#38BDF8'));
-      ctx.lineWidth = rb.superEnch ? 2.4 : 1.8;
+    if (isSuper) {
+      ctx.strokeStyle = '#FDE047';
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.arc(dotX, dotY, 7, 0, Math.PI * 2);
+      ctx.arc(dotX, dotY, 6.8, 0, Math.PI * 2);
       ctx.stroke();
     }
+    const dotR = 5 * ((bDef.radius || BALL_R) / BALL_R);
     ctx.fillStyle = bDef.color;
     ctx.beginPath();
-    ctx.arc(dotX, dotY, 5, 0, Math.PI * 2);
+    ctx.arc(dotX, dotY, dotR, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.fillStyle = '#F8FAFC';

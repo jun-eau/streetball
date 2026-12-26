@@ -4,7 +4,7 @@
  * ========================================================================= */
 import {
   BASE_BALLS,
-  BALL_UPGRADES,
+  SPECIAL_BALL_IDS,
   BIOMES,
   CORE_PERKS,
   PLAYSTYLES,
@@ -27,7 +27,7 @@ import {
   getTargetForRound,
   isOvertimeBossRound
 } from './constants.js';
-import { state, getPlaystyleLevel, hasPlaystyle } from './state.js';
+import { state, getPlaystyleLevel, hasPlaystyle, isSuperBall, getMaxPlaystyleSlots, getTargetModifierMult } from './state.js';
 import { sound } from './audio.js';
 import {
   initBiomeDeck,
@@ -177,7 +177,6 @@ function startNewRun() {
   run.lastBossCounter = null;
   run.roundScore = 0;
   run.carryoverPts = 0;
-  run.bankFirstShotBonus = 0;
   run.totalScore = 0;
   run.currentShotScore = 0;
   run.bestShot = 0;
@@ -187,18 +186,12 @@ function startNewRun() {
   run.draftRerolled = false;
   run.draftsSincePlaystyle = 0;
   run.currentDraftSawPlaystyle = false;
-  run.persistentRack = [
-    { base: 'standard', ench: null, superEnch: false, superBase: false },
-    { base: 'standard', ench: null, superEnch: false, superBase: false },
-    { base: 'standard', ench: null, superEnch: false, superBase: false },
-    { base: 'standard', ench: null, superEnch: false, superBase: false },
-    { base: 'standard', ench: null, superEnch: false, superBase: false }
-  ];
+  run.persistentRack = ['standard', 'standard', 'standard', 'standard', 'standard'];
+  run.superBalls = {};
   run.perks = {};
   run.playstyles = [];
   run.pureStreak = 0;
   run.makeStreak = 0;
-  run.secondWindUsedThisCourt = false;
   run.cleansedRisks = {};
   run.activeBoosts = [];
   run.streak = 0;
@@ -217,7 +210,6 @@ function startNewRun() {
  * ========================================================================= */
 function isPerkEligible(def) {
   if (perkCount(def.id) >= def.maxStacks) return false;
-  if (def.id === 'floor_is_lava' && hasPlaystyle('alley_oop')) return false;
   if (def.incompatibleWith) {
     for (let i = 0; i < def.incompatibleWith.length; i++) {
       const other = def.incompatibleWith[i];
@@ -229,52 +221,49 @@ function isPerkEligible(def) {
 }
 
 function checkCombo(kind, id) {
-  const hasBase = (b) => run.persistentRack.some(x => x.base === b);
-  const hasEnch = (e) => run.persistentRack.some(x => x.ench === e);
+  const hasBall = (b) => run.persistentRack.includes(b);
   if (kind === 'playstyle') {
-    if (id === 'pinball_wizard' && (hasBase('super') || hasPlaystyle('alley_oop'))) return true;
-    if (id === 'alley_oop' && (hasBase('super') || hasPlaystyle('pinball_wizard'))) return true;
-    if (id === 'rainmaker' && (hasBase('ring') || hasEnch('split') || hasPlaystyle('ring_master'))) return true;
-    if (id === 'bank_shot_pro' && (hasPerk('tiny_rim') || hasPerk('swish_only'))) return true;
-    if (id === 'ring_master' && (hasBase('ring') || hasEnch('split'))) return true;
-    if (id === 'wall_rider' && hasBase('super')) return true;
+    if (id === 'pinball_wizard' && (hasBall('super') || hasPlaystyle('alley_oop'))) return true;
+    if (id === 'alley_oop' && (hasBall('super') || hasPlaystyle('pinball_wizard'))) return true;
+    if (id === 'rainmaker' && (hasBall('ring') || hasBall('split') || hasBall('drop') || hasPlaystyle('ring_master'))) return true;
+    if (id === 'bank_shot_pro' && (hasPerk('big_backboard') || hasPerk('sweet_spot') || hasPerk('tiny_rim') || hasPerk('swish_only'))) return true;
+    if (id === 'ring_master' && (hasBall('ring') || hasBall('split') || hasBall('magnet'))) return true;
+    if (id === 'wall_rider' && hasBall('super')) return true;
     if (id === 'roof_shot' && (hasPlaystyle('pinball_wizard') || hasPerk('heavy_hitter'))) return true;
-    if (id === 'pure_sniper' && (hasPerk('tiny_rim') || hasPerk('swish_only') || hasPerk('quick_fire') || hasPerk('floor_is_lava'))) return true;
-    if (id === 'gravity_slam' && hasPerk('heavy_hitter')) return true;
-    if (id === 'warp_master' && (hasBase('dart') || hasPlaystyle('ring_master'))) return true;
-    if (id === 'wrecking_crew' && (hasBase('heavy') || hasEnch('giant') || hasPerk('heavy_hitter'))) return true;
+    if (id === 'pure_sniper' && (hasBall('magnet') || hasPerk('tiny_rim') || hasPerk('swish_only') || hasPerk('quick_fire'))) return true;
+    if (id === 'gravity_slam' && (hasBall('drop') || hasPerk('heavy_hitter'))) return true;
   } else if (kind === 'perk') {
-    if (id === 'heavy_hitter' && (hasBase('heavy') || hasEnch('giant') || hasPlaystyle('roof_shot') || hasPlaystyle('gravity_slam') || hasPlaystyle('wrecking_crew'))) return true;
-    if (id === 'quick_fire' && (hasPlaystyle('pure_sniper') || hasPerk('tiny_rim'))) return true;
-    if (id === 'clutch_closer' && hasPerk('extra_ball')) return true;
+    if (id === 'heavy_hitter' && (hasBall('heavy') || hasPlaystyle('roof_shot') || hasPlaystyle('gravity_slam'))) return true;
+    if (id === 'quick_fire' && (hasPlaystyle('pure_sniper') || hasPerk('tiny_rim') || hasBall('magnet'))) return true;
+    if (id === 'clutch_closer' && (hasPerk('extra_ball') || hasPerk('heavy_quota'))) return true;
     if (id === 'hot_hand' && (hasPlaystyle('pure_sniper') || hasPerk('quick_fire'))) return true;
-    if (id === 'second_wind' && hasPerk('clutch_closer')) return true;
-    if (id === 'floor_is_lava' && (hasPlaystyle('pure_sniper') || hasEnch('solar') || hasBase('dart'))) return true;
+    if (id === 'big_backboard' && (hasPlaystyle('bank_shot_pro') || hasPerk('sweet_spot'))) return true;
+    if (id === 'sweet_spot' && (hasPlaystyle('bank_shot_pro') || hasPerk('big_backboard'))) return true;
+    if (id === 'tiny_rim' && hasBall('magnet')) return true;
+    if (id === 'heavy_quota' && (hasPerk('clutch_closer') || hasPlaystyle('overkill_bank'))) return true;
+    if (id === 'no_mulligans' && hasPerk('heavy_quota')) return true;
+    if (id === 'tunnel_vision' && run.playstyles.length >= 2) return true;
   } else if (kind === 'ball') {
-    if (id === 'super' && (hasPlaystyle('pinball_wizard') || hasPlaystyle('alley_oop') || hasBoost('split_fever'))) return true;
-    if (id === 'ring' && (hasPlaystyle('ring_master') || hasPlaystyle('rainmaker') || hasBoost('split_fever'))) return true;
-    if (id === 'heavy' && (hasPerk('heavy_hitter') || hasPlaystyle('wrecking_crew'))) return true;
-    if (id === 'dart' && (hasPlaystyle('warp_master') || hasPlaystyle('bank_shot_pro') || hasPlaystyle('ring_master') || hasPerk('floor_is_lava'))) return true;
-  } else if (kind === 'upgrade') {
-    if (id === 'split' && (hasBase('super') || hasBase('ring') || hasPlaystyle('ring_master') || hasBoost('split_fever'))) return true;
-    if (id === 'solar' && (hasPerk('tiny_rim') || hasPlaystyle('alley_oop') || hasPerk('floor_is_lava'))) return true;
-    if (id === 'giant' && (hasPerk('heavy_hitter') || hasPlaystyle('wrecking_crew'))) return true;
-    if (id === 'backspin' && (hasPlaystyle('bank_shot_pro') || hasPerk('soft_rim'))) return true;
+    if (id === 'super' && (hasPlaystyle('pinball_wizard') || hasPlaystyle('alley_oop') || hasBall('split'))) return true;
+    if (id === 'ring' && (hasPlaystyle('ring_master') || hasPlaystyle('rainmaker') || hasBall('split'))) return true;
+    if (id === 'heavy' && hasPerk('heavy_hitter')) return true;
+    if (id === 'dart' && (hasPlaystyle('bank_shot_pro') || hasPlaystyle('ring_master'))) return true;
+    if (id === 'split' && (hasPlaystyle('ring_master') || hasBall('super') || hasBall('ring'))) return true;
+    if (id === 'magnet' && (hasPlaystyle('pure_sniper') || hasPerk('tiny_rim') || hasPlaystyle('ring_master'))) return true;
+    if (id === 'drop' && (hasPlaystyle('rainmaker') || hasPlaystyle('gravity_slam'))) return true;
   } else if (kind === 'boost') {
-    if (id === 'power_shot' && (hasPlaystyle('wall_rider') || hasBase('heavy'))) return true;
+    if (id === 'power_shot' && (hasPlaystyle('wall_rider') || hasBall('heavy'))) return true;
     if (id === 'double_fever' && hasPlaystyle('overkill_bank')) return true;
-    if (id === 'ghost_rack' && (hasPlaystyle('wrecking_crew') || hasPerk('floor_is_lava'))) return true;
-    if (id === 'split_fever' && (hasPlaystyle('ring_master') || hasBase('super') || hasBase('ring') || hasEnch('split'))) return true;
   }
   return false;
 }
 
 function generatePlaystyleOffer(excludeKeys = new Set()) {
   const startLevel = run.overtime ? 2 : 1;
+  const maxSlots = getMaxPlaystyleSlots();
   const eligible = PLAYSTYLES.filter((p) => {
     if (getPlaystyleLevel(p.id) >= 3) return false;
     if (excludeKeys.has('playstyle:' + p.id)) return false;
-    if (p.id === 'alley_oop' && hasRiskDownside('floor_is_lava')) return false;
     return true;
   });
   if (!eligible.length) return null;
@@ -283,7 +272,7 @@ function generatePlaystyleOffer(excludeKeys = new Set()) {
   const upgradePool = eligible.filter(p => getPlaystyleLevel(p.id) > 0);
   let pickPool;
   if (newPool.length > 0 && upgradePool.length > 0) {
-    if (run.playstyles.length < 3) {
+    if (run.playstyles.length < maxSlots) {
       pickPool = Math.random() < 0.65 ? newPool : upgradePool;
     } else {
       pickPool = Math.random() < 0.55 ? upgradePool : newPool;
@@ -317,7 +306,7 @@ function generatePlaystyleOffer(excludeKeys = new Set()) {
     };
   }
 
-  const full = run.playstyles.length >= 3;
+  const full = run.playstyles.length >= maxSlots;
   return {
     kind: 'playstyle',
     category: 'playstyle',
@@ -334,166 +323,76 @@ function generatePlaystyleOffer(excludeKeys = new Set()) {
     desc: pick.levels[startLevel - 1],
     combo: checkCombo('playstyle', pick.id),
     apply: () => {
-      if (run.playstyles.length < 3) run.playstyles.push({ id: pick.id, level: startLevel });
+      if (run.playstyles.length < maxSlots) run.playstyles.push({ id: pick.id, level: startLevel });
     }
   };
 }
 
 function generateBallOrSuperOffer(excludeKeys = new Set()) {
-  const superEnchCandidates = [];
-  const superBaseCandidates = [];
-  const proSwapCandidates = [];
-  const upgradeCandidates = [];
-  const newBallCandidates = [];
-
+  const superCandidates = [];
   if (run.roundNum >= 8) {
-    run.persistentRack.forEach((tb, idx) => {
-      if (tb.ench && !tb.superEnch && !excludeKeys.has('super_ench:' + idx)) {
-        superEnchCandidates.push({ idx, tb });
-      }
-      if ((tb.base === 'ring' || tb.base === 'super') && !tb.superBase && !excludeKeys.has('super_base:' + idx)) {
-        superBaseCandidates.push({ idx, tb });
+    const uniqueOwned = [...new Set(run.persistentRack.filter(id => id !== 'standard'))];
+    uniqueOwned.forEach((id) => {
+      if (!run.superBalls[id] && !excludeKeys.has('super_ball:' + id)) {
+        superCandidates.push(id);
       }
     });
-    const stdIdx = run.persistentRack.findIndex(b => b.base === 'standard' && !b.ench);
-    if (stdIdx !== -1) {
-      const specials = ['heavy', 'super', 'ghost', 'ring', 'dart'];
-      const upKeys = Object.keys(BALL_UPGRADES);
-      specials.forEach((bKey) => {
-        upKeys.forEach((uKey) => {
-          if (!excludeKeys.has(`pro_swap:${bKey}:${uKey}`)) {
-            proSwapCandidates.push({ stdIdx, bKey, uKey });
-          }
-        });
-      });
-    }
   }
 
-  const unenchSpecialIdx = run.persistentRack.findIndex(b => !b.ench && b.base !== 'standard');
-  const anyUnenchIdx = run.persistentRack.findIndex(b => !b.ench);
-  const upTargetIdxs = [];
-  if (unenchSpecialIdx !== -1) upTargetIdxs.push(unenchSpecialIdx);
-  if (anyUnenchIdx !== -1 && anyUnenchIdx !== unenchSpecialIdx) upTargetIdxs.push(anyUnenchIdx);
-  run.persistentRack.forEach((b, idx) => {
-    if (!b.ench && !upTargetIdxs.includes(idx)) upTargetIdxs.push(idx);
-  });
-  const upKeys = Object.keys(BALL_UPGRADES);
-  upTargetIdxs.forEach((targetIdx) => {
-    upKeys.forEach((upKey) => {
-      if (!excludeKeys.has(`upgrade:${targetIdx}:${upKey}`)) {
-        upgradeCandidates.push({ targetIdx, upKey });
-      }
-    });
-  });
+  const newBallCandidates = SPECIAL_BALL_IDS.filter(id => !excludeKeys.has('ball:' + id));
+  const stdCount = run.persistentRack.filter(id => id === 'standard').length;
 
-  ['heavy', 'super', 'ghost', 'ring', 'dart'].forEach((bKey) => {
-    if (!excludeKeys.has('ball:' + bKey)) newBallCandidates.push(bKey);
-  });
-
-  const mkSuperEnch = (c) => {
-    const uDef = BALL_UPGRADES[c.tb.ench];
-    const bDef = BASE_BALLS[c.tb.base];
+  const mkSuperOffer = (id) => {
+    const bDef = BASE_BALLS[id];
     return {
-      kind: 'super', category: 'ball', offerKey: 'super_ench:' + c.idx, gold: true,
-      icon: bDef.icon, badgeIcon: uDef.icon,
-      tag: 'SUPER UPGRADE',
-      name: `${uDef.superName} ${bDef.name}`,
-      desc: uDef.superDesc,
-      combo: true,
-      apply: () => { run.persistentRack[c.idx].superEnch = true; }
-    };
-  };
-  const mkSuperBase = (c) => {
-    const isRing = c.tb.base === 'ring';
-    return {
-      kind: 'super', category: 'ball', offerKey: 'super_base:' + c.idx, gold: true,
-      icon: isRing ? '🌟' : '🟣', badgeIcon: '⚡',
-      tag: 'SUPER BALL',
-      name: isRing ? 'Gold Ring Ball' : 'Turbo Superball',
-      desc: isRing ? 'Drops a x3 Gold Ring at its peak!' : 'Ultra bouncy with +2x per bounce!',
-      combo: true,
-      apply: () => { run.persistentRack[c.idx].superBase = true; }
-    };
-  };
-  const mkProSwap = (c) => {
-    const bDef = BASE_BALLS[c.bKey], uDef = BALL_UPGRADES[c.uKey];
-    return {
-      kind: 'ball', category: 'ball', offerKey: `pro_swap:${c.bKey}:${c.uKey}`,
-      icon: bDef.icon, badgeIcon: uDef.icon,
-      tag: 'PRO SWAP',
-      name: `${uDef.name} ${bDef.name}`,
-      desc: `Replaces a Standard ball with ${uDef.name} + ${bDef.name}.`,
-      combo: checkCombo('ball', c.bKey),
-      apply: () => {
-        const sIdx = run.persistentRack.findIndex(b => b.base === 'standard' && !b.ench);
-        const idx = sIdx !== -1 ? sIdx : c.stdIdx;
-        if (run.persistentRack[idx]) {
-          run.persistentRack[idx] = { base: c.bKey, ench: c.uKey, superEnch: false, superBase: false };
-        }
-      }
-    };
-  };
-  const mkUpgrade = (c) => {
-    const targetBall = run.persistentRack[c.targetIdx];
-    const uDef = BALL_UPGRADES[c.upKey], bDef = BASE_BALLS[targetBall.base];
-    return {
-      kind: 'upgrade', category: 'ball', offerKey: `upgrade:${c.targetIdx}:${c.upKey}`,
-      icon: bDef.icon, badgeIcon: uDef.icon,
-      tag: 'BALL UPGRADE',
-      name: `${uDef.name} + ${bDef.name}`,
-      desc: `Your ${bDef.name} ${uDef.verb}`,
-      combo: checkCombo('upgrade', c.upKey),
-      apply: () => { if (run.persistentRack[c.targetIdx]) run.persistentRack[c.targetIdx].ench = c.upKey; }
-    };
-  };
-  const mkNewBall = (bKey) => {
-    const bDef = BASE_BALLS[bKey];
-    return {
-      kind: 'ball', category: 'ball', offerKey: 'ball:' + bKey,
+      kind: 'super',
+      category: 'ball',
+      offerKey: 'super_ball:' + id,
+      ballId: id,
+      gold: true,
       icon: bDef.icon,
-      tag: 'NEW BALL',
-      name: bDef.name,
-      desc: bDef.desc,
-      combo: checkCombo('ball', bKey),
+      badgeIcon: '⚡',
+      tag: 'SUPER · ALL COPIES',
+      name: bDef.superName,
+      desc: 'All ' + bDef.name + 's: ' + bDef.superDesc,
+      combo: true,
+      apply: () => { run.superBalls[id] = true; }
+    };
+  };
+
+  const mkNewBall = (id) => {
+    const bDef = BASE_BALLS[id];
+    const evolved = isSuperBall(id);
+    return {
+      kind: 'ball',
+      category: 'ball',
+      offerKey: 'ball:' + id,
+      ballId: id,
+      gold: evolved,
+      needsBallSwap: stdCount === 0,
+      icon: bDef.icon,
+      badgeIcon: evolved ? '⚡' : undefined,
+      tag: stdCount > 0
+        ? `NEW BALL · REPLACES 1 STANDARD (${stdCount} LEFT)`
+        : 'NEW BALL · SWAP',
+      name: evolved ? bDef.superName : bDef.name,
+      desc: evolved ? bDef.superDesc : bDef.desc,
+      combo: checkCombo('ball', id),
       apply: () => {
-        const stdIdx = run.persistentRack.findIndex(x => x.base === 'standard' && !x.ench);
-        if (stdIdx !== -1) run.persistentRack[stdIdx] = { base: bKey, ench: null, superEnch: false, superBase: false };
-        else run.persistentRack[Math.floor(Math.random() * run.persistentRack.length)].base = bKey;
+        const sIdx = run.persistentRack.indexOf('standard');
+        if (sIdx !== -1) run.persistentRack[sIdx] = id;
       }
     };
   };
 
-  if (superEnchCandidates.length > 0 && Math.random() < 0.55) {
-    return mkSuperEnch(superEnchCandidates[Math.floor(Math.random() * superEnchCandidates.length)]);
-  }
-  if (superBaseCandidates.length > 0 && Math.random() < 0.5) {
-    return mkSuperBase(superBaseCandidates[Math.floor(Math.random() * superBaseCandidates.length)]);
-  }
-  if (proSwapCandidates.length > 0 && Math.random() < 0.5) {
-    return mkProSwap(proSwapCandidates[Math.floor(Math.random() * proSwapCandidates.length)]);
-  }
-
-  const preferUpgrade = (unenchSpecialIdx !== -1 && Math.random() < 0.65) || (anyUnenchIdx !== -1 && run.roundNum >= 2 && Math.random() < 0.5);
-  if (preferUpgrade && upgradeCandidates.length > 0) {
-    const primaryTarget = unenchSpecialIdx !== -1 ? unenchSpecialIdx : anyUnenchIdx;
-    const primaryPool = upgradeCandidates.filter(c => c.targetIdx === primaryTarget);
-    const pool = primaryPool.length > 0 ? primaryPool : upgradeCandidates;
-    return mkUpgrade(pool[Math.floor(Math.random() * pool.length)]);
+  if (run.roundNum >= 8 && superCandidates.length > 0 && (newBallCandidates.length === 0 || Math.random() < 0.48)) {
+    return mkSuperOffer(superCandidates[Math.floor(Math.random() * superCandidates.length)]);
   }
   if (newBallCandidates.length > 0) {
     return mkNewBall(newBallCandidates[Math.floor(Math.random() * newBallCandidates.length)]);
   }
-  if (upgradeCandidates.length > 0) {
-    return mkUpgrade(upgradeCandidates[Math.floor(Math.random() * upgradeCandidates.length)]);
-  }
-  if (superEnchCandidates.length > 0) {
-    return mkSuperEnch(superEnchCandidates[Math.floor(Math.random() * superEnchCandidates.length)]);
-  }
-  if (superBaseCandidates.length > 0) {
-    return mkSuperBase(superBaseCandidates[Math.floor(Math.random() * superBaseCandidates.length)]);
-  }
-  if (proSwapCandidates.length > 0) {
-    return mkProSwap(proSwapCandidates[Math.floor(Math.random() * proSwapCandidates.length)]);
+  if (superCandidates.length > 0) {
+    return mkSuperOffer(superCandidates[Math.floor(Math.random() * superCandidates.length)]);
   }
   return null;
 }
@@ -555,7 +454,7 @@ function generateCorePerkOffer(excludeKeys = new Set()) {
     combo: checkCombo('perk', pick.id),
     apply: () => {
       run.perks[pick.id] = (run.perks[pick.id] || 0) + 1;
-      if (pick.id === 'extra_ball') run.persistentRack.push({ base: 'standard', ench: null, superEnch: false, superBase: false });
+      if (pick.id === 'extra_ball') run.persistentRack.push('standard');
     }
   };
 }
@@ -578,11 +477,8 @@ function generateRiskRewardOffer(excludeKeys = new Set()) {
     combo: checkCombo('perk', pick.id),
     apply: () => {
       run.perks[pick.id] = (run.perks[pick.id] || 0) + 1;
-      if (pick.id === 'wind_run') {
-        run.persistentRack.push(
-          { base: 'standard', ench: null, superEnch: false, superBase: false },
-          { base: 'standard', ench: null, superEnch: false, superBase: false }
-        );
+      if (pick.id === 'heavy_quota') {
+        run.persistentRack.push('standard', 'standard');
       }
     }
   };
@@ -636,7 +532,8 @@ function rollDraftHand(excludeKeys = new Set(), isReroll = false) {
     }
   }
 
-  while (hand.length < 3) {
+  const targetCount = hasRiskDownside('tunnel_vision') ? 2 : 3;
+  while (hand.length < targetCount) {
     const exhaustedCats = new Set();
     let picked = null;
 
@@ -687,8 +584,6 @@ function areToysCompatible(t1, t2) {
 function isToyAllowed(t) {
   if (t === 'roof' && hasPlaystyle('roof_shot')) return false;
   if (t === 'pad' && hasPlaystyle('alley_oop')) return false;
-  if (t === 'portals' && hasPlaystyle('warp_master')) return false;
-  if (t === 'glass' && hasPlaystyle('wrecking_crew')) return false;
   return true;
 }
 
@@ -793,25 +688,15 @@ function triggerRoundClear() {
   }
 
   const obLvl = getPlaystyleLevel('overkill_bank');
-  if (obLvl > 0) {
-    if (run.roundScore > run.targetScore) {
-      const rawNextTarget = getTargetForRound(run.roundNum + 1);
-      const nextTarget = (run.roundNum % 3 !== 0)
-        ? Math.round(rawNextTarget * (run.courtTargetMult || 1))
-        : rawNextTarget;
-      const excess = run.roundScore - run.targetScore;
-      const interestMult = obLvl === 3 ? 1.25 : (obLvl === 2 ? 1.10 : 1.0);
-      const capRatio = obLvl === 3 ? 0.75 : (obLvl === 2 ? 0.60 : 0.40);
-      run.carryoverPts = Math.min(Math.round(excess * interestMult), Math.floor(nextTarget * capRatio));
-    } else {
-      run.carryoverPts = 0;
-    }
-    if (obLvl === 1) run.bankFirstShotBonus = run.carryoverPts > 0 ? 0.5 : 0;
-    else if (obLvl === 2) run.bankFirstShotBonus = run.carryoverPts > 0 ? 1.0 : 0;
-    else run.bankFirstShotBonus = (run.carryoverPts > 0 ? 1.0 : 0) + leftovers * 0.5;
+  if (obLvl > 0 && run.roundScore > run.targetScore) {
+    const nextTarget = Math.max(1, Math.round(getTargetForRound(run.roundNum + 1) * getTargetModifierMult(run.roundNum % 3 !== 0)));
+    const excess = run.roundScore - run.targetScore;
+    const perBallBonus = obLvl === 3 ? 0.25 : (obLvl === 2 ? 0.10 : 0);
+    const boostedExcess = Math.round(excess * (1 + leftovers * perBallBonus));
+    const capRatio = obLvl === 3 ? 0.75 : (obLvl === 2 ? 0.60 : 0.40);
+    run.carryoverPts = Math.min(boostedExcess, Math.floor(nextTarget * capRatio));
   } else {
     run.carryoverPts = 0;
-    run.bankFirstShotBonus = 0;
   }
 
   tickBoostsAndCooldowns();
@@ -870,7 +755,6 @@ function advanceToNextRound(nextRound, nextBiomeIdx, nextCourtToys, nextTargetMu
     run.courtBaseToys = [...nextCourtToys];
     run.courtTargetMult = nextTargetMult || 1;
     run.courtIsHighStakes = !!nextHighStakes;
-    run.secondWindUsedThisCourt = false;
   }
 
   const isOtBoss = isOvertimeBossRound(nextRound);
@@ -937,7 +821,7 @@ initUI({
     advanceToNextRound(nextRound, run.biomeIdx, null);
   },
   onRerollDraft: (kicker, title, oldOffers, nextRound) => {
-    if (run.draftRerolled) return;
+    if (run.draftRerolled || hasRiskDownside('no_mulligans')) return;
     run.draftRerolled = true;
     sound.playReroll();
     sound.haptic([12, 20, 12]);
@@ -951,6 +835,12 @@ initUI({
     run.playstyles[slotIdx] = { id: offer.playstyleId, level: offer.startLevel || (run.overtime ? 2 : 1) };
     advanceToNextRound(nextRound, run.biomeIdx, null);
   },
+  onSwapBall: (oldBallId, offer, nextRound) => {
+    run.draftsSincePlaystyle = run.currentDraftSawPlaystyle ? 0 : run.draftsSincePlaystyle + 1;
+    const idx = run.persistentRack.indexOf(oldBallId);
+    if (idx !== -1) run.persistentRack[idx] = offer.ballId;
+    advanceToNextRound(nextRound, run.biomeIdx, null);
+  },
   onPickRoute: (fork, nextRound) => {
     fork.reward.apply();
     if (!run.biomeBag.includes(fork.otherBiomeIdx)) run.biomeBag.push(fork.otherBiomeIdx);
@@ -958,6 +848,12 @@ initUI({
   },
   onSwapRoute: (slotIdx, fork, nextRound) => {
     run.playstyles[slotIdx] = { id: fork.reward.playstyleId, level: fork.reward.startLevel || (run.overtime ? 2 : 1) };
+    if (!run.biomeBag.includes(fork.otherBiomeIdx)) run.biomeBag.push(fork.otherBiomeIdx);
+    advanceToNextRound(nextRound, fork.biomeIdx, fork.toys, fork.targetMult || 1, fork.tier === 'high');
+  },
+  onSwapBallRoute: (oldBallId, fork, nextRound) => {
+    const idx = run.persistentRack.indexOf(oldBallId);
+    if (idx !== -1) run.persistentRack[idx] = fork.reward.ballId;
     if (!run.biomeBag.includes(fork.otherBiomeIdx)) run.biomeBag.push(fork.otherBiomeIdx);
     advanceToNextRound(nextRound, fork.biomeIdx, fork.toys, fork.targetMult || 1, fork.tier === 'high');
   },
@@ -969,7 +865,6 @@ initUI({
     run.courtTargetMult = 1;
     run.courtIsHighStakes = false;
     run.draftRerolled = false;
-    run.bankFirstShotBonus = 0;
     if (!hasPlaystyle('overkill_bank')) run.carryoverPts = 0;
     const toys = rollStandardToys();
     const nextBiome = drawBiomeFromBag(-1);
@@ -1013,7 +908,7 @@ function updateAim(x, y) {
   input.valid = dist >= DEAD_ZONE_PX;
 
   if (input.valid && state.readyBall) {
-    const vel = getLaunchVelocity(dx, dy, state.readyBall.base, state.readyBall.ench);
+    const vel = getLaunchVelocity(dx, dy, state.readyBall.base);
     const sim = computeAimPreview(state.readyBall, vel.vx, vel.vy, state.readyBall);
     const inRain = hasPlaystyle('rainmaker') && sim.apex && sim.apex.y <= RAINMAKER_Y;
     if (inRain && !input.inRainmakerPrev) {
@@ -1136,9 +1031,6 @@ function loop(ts) {
         slot.x = b.x; slot.y = b.y;
         b.trailHead = (b.trailHead + 1) % TRAIL_LEN;
         if (b.trailCount < TRAIL_LEN) b.trailCount++;
-        if ((b.ench === 'solar' || hasBoost('solar_rack')) && Math.random() < 0.6) {
-          spawnParticles(b.x, b.y, 1, (b.ench === 'solar' && b.superEnch) ? '#FEF08A' : '#FBBF24', 10, 45, 0.25);
-        }
       }
     }
     if (input.active && input.valid && hasBoost('power_shot') && Math.random() < 0.5) {
@@ -1172,7 +1064,7 @@ function loop(ts) {
 
   let aimPreview = null;
   if (input.active && input.valid && state.readyBall) {
-    const vel = getLaunchVelocity(input.pullX, input.pullY, state.readyBall.base, state.readyBall.ench);
+    const vel = getLaunchVelocity(input.pullX, input.pullY, state.readyBall.base);
     aimPreview = computeAimPreview(state.readyBall, vel.vx, vel.vy, state.readyBall);
   }
   drawCourt(frameDt, aimPreview);

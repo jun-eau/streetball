@@ -138,6 +138,12 @@ html, body {
   line-height: 1.25;
 }
 
+#stakes-pill.discount {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.92), rgba(202, 138, 4, 0.9));
+  border-color: rgba(167, 243, 208, 0.65);
+  color: #ECFDF5;
+}
+
 #total-score-lbl {
   margin-left: auto;
   font-size: clamp(11px, calc(var(--court-w) * 0.028), 13px);
@@ -231,6 +237,43 @@ html, body {
   width: 100%;
   pointer-events: auto;
   cursor: pointer;
+}
+
+#playstyles-row.four-slots {
+  gap: 4px;
+}
+
+#playstyles-row.four-slots .ps-slot {
+  font-size: clamp(9.5px, calc(var(--court-w) * 0.024), 11.5px);
+  height: clamp(24px, calc(var(--court-w) * 0.062), 28px);
+}
+
+#playstyles-row.four-slots .ps-slot.equipped {
+  padding: 0 5px;
+  gap: 3px;
+}
+
+#playstyles-row.four-slots .ps-slot.empty {
+  width: 24px;
+}
+
+#playstyles-row.four-slots .ps-slot-label {
+  gap: 2.5px;
+}
+
+#playstyles-row.four-slots .ps-slot-icon {
+  font-size: clamp(10.5px, calc(var(--court-w) * 0.026), 12px);
+}
+
+#playstyles-row.four-slots .ps-level {
+  padding: 0 3px;
+  font-size: clamp(8.5px, calc(var(--court-w) * 0.021), 9.5px);
+}
+
+#playstyles-row.four-slots .build-info-cue {
+  width: 20px;
+  height: 20px;
+  font-size: 11px;
 }
 
 .ps-slot {
@@ -725,6 +768,13 @@ html, body {
   cursor: default;
 }
 
+.draft-reroll-btn.locked-risk,
+.draft-reroll-btn.locked-risk:disabled {
+  border-color: rgba(239, 68, 68, 0.55);
+  background: rgba(69, 10, 10, 0.52);
+  color: rgba(252, 165, 165, 0.85);
+}
+
 .draft-name {
   font-size: clamp(15px, 4.2vw, 17px);
   font-weight: 900;
@@ -1077,10 +1127,16 @@ html, body {
 }
 
 .summary-ball-dot {
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   border-radius: 999px;
   flex-shrink: 0;
+}
+
+.summary-ball-dot.small,
+.summary-rack-dot.small {
+  width: 9px;
+  height: 9px;
 }
 
 #summary-perks {
@@ -1313,6 +1369,12 @@ html, body {
   border-radius: 999px;
   flex-shrink: 0;
   margin-top: 2px;
+}
+
+.build-ball-dot.small {
+  width: 11px;
+  height: 11px;
+  margin: 4px 2px 0;
 }
 
 .build-item-body {

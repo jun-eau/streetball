@@ -92,7 +92,6 @@ export const state = {
     lastBossCounter: null,
     roundScore: 0,
     carryoverPts: 0,
-    bankFirstShotBonus: 0,
     totalScore: 0,
     bestScore: 0,
     currentShotScore: 0,
@@ -113,11 +112,11 @@ export const state = {
     currentDraftSawPlaystyle: false,
     persistentRack: [],
     roundQueue: [],
+    superBalls: {},
     perks: {},
     playstyles: [],
     pureStreak: 0,
     makeStreak: 0,
-    secondWindUsedThisCourt: false,
     cleansedRisks: {},
     activeBoosts: [],
     streak: 0,
@@ -175,4 +174,23 @@ export function isOnFire() {
 
 export function hasBossCounter(id) {
   return state.run.bossCounter === id;
+}
+
+export function isSuperBall(id) {
+  return !!state.run.superBalls[id];
+}
+
+export function getMaxPlaystyleSlots() {
+  return (state.run.perks['tunnel_vision'] || 0) > 0 ? 4 : 3;
+}
+
+export function getTargetModifierMult(includeCourtMult = true) {
+  let mult = includeCourtMult ? (state.run.courtTargetMult || 1) : 1;
+  if ((state.run.perks['heavy_quota'] || 0) > 0 && !state.run.cleansedRisks['heavy_quota']) {
+    mult *= 1.20;
+  }
+  if ((state.run.perks['no_mulligans'] || 0) > 0) {
+    mult *= 0.70;
+  }
+  return mult;
 }
