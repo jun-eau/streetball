@@ -5,11 +5,15 @@
  * ========================================================================= */
 import {
   ALL_PERKS,
+  BASE_BALLS,
+  BALL_UPGRADES,
   BIOMES,
+  GAUNTLET_ROUNDS,
   OT_BOSS_COUNTERS,
   PLAYSTYLES,
   TEMP_BOOSTS,
-  TOY_META
+  TOY_META,
+  getCourtPosition
 } from './constants.js';
 import { state, isOnFire } from './state.js';
 import { sound } from './audio.js';
@@ -17,6 +21,7 @@ import { sound } from './audio.js';
 let initialized = false;
 let uiHandlers = {};
 let statusTimeout = null;
+let courtToastTimeout = null;
 let summaryTimeout = null;
 let restartConfirmTimer = null;
 let shareResetTimer = null;
@@ -24,7 +29,8 @@ let lastSummaryVictory = false;
 
 // Cached DOM references (populated in initUI)
 let roundPillEl = null;
-let courtNameEl = null;
+let courtPipsEl = null;
+let stakesPillEl = null;
 let overtimeTagEl = null;
 let progressFillEl = null;
 let progressScoreEl = null;
@@ -32,6 +38,7 @@ let totalScoreLblEl = null;
 let playstylesRowEl = null;
 let perksRowEl = null;
 let statusPillEl = null;
+let courtToastEl = null;
 
 let muteBtn = null;
 let iconSoundOn = null;
@@ -49,14 +56,69 @@ let summaryScoreEl = null;
 let summarySubEl = null;
 let statRoundEl = null;
 let statBestEl = null;
+let statBestRunBadgeEl = null;
 let statBestShotEl = null;
 let statBestShotBadgeEl = null;
 let statBestShotSubEl = null;
 let statPerksEl = null;
+let summaryRackEl = null;
 let summaryPerksEl = null;
 let overtimeBtn = null;
 let shareRunBtn = null;
 let runBackBtn = null;
+
+let buildOverlay = null;
+let buildSubtitleEl = null;
+let buildContentEl = null;
+let buildCloseBtn = null;
+
+function fmtNum(n) {
+  return Number(n || 0).toLocaleString('en-US');
+}
+
+function isHotRackActive() {
+  return state.run.activeBoosts.some(b => b.id === 'hot_rack' && b.roundsLeft > 0);
+}
+
+function getBallDisplayName(spec, hotRack = isHotRackActive()) {
+  const bDef = BASE_BALLS[spec.base];
+  const baseName = spec.superBase
+    ? (spec.base === 'ring' ? 'Gold Ring Ball' : (spec.base === 'super' ? 'Turbo Superball' : bDef.name))
+    : bDef.name;
+  const parts = [];
+  if (hotRack && spec.ench !== 'fire') parts.push('Hot');
+  if (spec.ench) {
+    const uDef = BALL_UPGRADES[spec.ench];
+    parts.push(spec.superEnch ? uDef.superName : uDef.name);
+  }
+  parts.push(baseName);
+  return parts.join(' ');
+}
+
+function getBallTraitNote(spec, hotRack = isHotRackActive()) {
+  const notes = [];
+  if (spec.ench) {
+    const uDef = BALL_UPGRADES[spec.ench];
+    notes.push(spec.superEnch ? uDef.superDesc : `${uDef.name}: ${uDef.verb.replace(/^now /, '').replace(/^is /, '')}`);
+  }
+  if (hotRack && spec.ench !== 'fire') {
+    notes.push('Hot Rack: x2 if no floor bounce.');
+  }
+  if (spec.superBase) {
+    notes.push(spec.base === 'ring' ? 'Drops a x3 Gold Ring at peak.' : 'Ultra bouncy, +2x per bounce.');
+  } else if (spec.base !== 'standard' || notes.length === 0) {
+    notes.push(BASE_BALLS[spec.base].desc);
+  }
+  return notes.join(' ');
+}
+
+function getBallDotStyle(spec, hotRack = isHotRackActive()) {
+  const bDef = BASE_BALLS[spec.base];
+  const ringColor = spec.ench ? BALL_UPGRADES[spec.ench].color : (hotRack ? '#FB923C' : null);
+  const ringWidth = spec.superEnch ? '2.5px' : '2px';
+  const boxShadow = ringColor ? `0 0 0 ${ringWidth} ${ringColor}` : 'inset 0 -2px 3px rgba(0,0,0,0.35)';
+  return `background:${bDef.color};box-shadow:${boxShadow};`;
+}
 
 function clearRestartConfirm() {
   if (restartConfirmTimer) {
@@ -66,12 +128,16 @@ function clearRestartConfirm() {
   if (restartBtn) restartBtn.classList.remove('confirm-restart');
 }
 
+function formatRoundLabel(run) {
+  return run.overtime ? `OT R${run.roundNum}` : `R${run.roundNum}/${GAUNTLET_ROUNDS}`;
+}
+
 function buildShareText() {
   const run = state.run;
-  const roundLabel = run.overtime ? `OT R${run.roundNum}` : `R${run.roundNum}/10`;
+  const roundLabel = formatRoundLabel(run);
   const lines = [
     '🏀 Sunset Streetball: Gauntlet',
-    `${lastSummaryVictory ? '🏆 VICTORY' : '🔥 RUN'} • ${run.totalScore} pts • ${roundLabel} • Best Shot: ${run.bestShot}`
+    `${lastSummaryVictory ? '🏆 VICTORY' : '🔥 RUN'} • ${fmtNum(run.totalScore)} pts • ${roundLabel} • Best Shot: ${fmtNum(run.bestShot)}`
   ];
   if (run.playstyles.length > 0) {
     const psList = run.playstyles.map((ps) => {
@@ -131,7 +197,8 @@ export function initUI(handlers = {}) {
   uiHandlers = handlers || {};
 
   roundPillEl = document.getElementById('round-pill');
-  courtNameEl = document.getElementById('court-name');
+  courtPipsEl = document.getElementById('court-pips');
+  stakesPillEl = document.getElementById('stakes-pill');
   overtimeTagEl = document.getElementById('overtime-tag');
   progressFillEl = document.getElementById('progress-fill');
   progressScoreEl = document.getElementById('progress-score');
@@ -139,6 +206,7 @@ export function initUI(handlers = {}) {
   playstylesRowEl = document.getElementById('playstyles-row');
   perksRowEl = document.getElementById('perks-row');
   statusPillEl = document.getElementById('status-pill');
+  courtToastEl = document.getElementById('court-toast');
 
   muteBtn = document.getElementById('mute-btn');
   iconSoundOn = document.getElementById('icon-sound-on');
@@ -156,17 +224,47 @@ export function initUI(handlers = {}) {
   summarySubEl = document.getElementById('summary-sub');
   statRoundEl = document.getElementById('stat-round');
   statBestEl = document.getElementById('stat-best');
+  statBestRunBadgeEl = document.getElementById('stat-best-run-badge');
   statBestShotEl = document.getElementById('stat-best-shot');
   statBestShotBadgeEl = document.getElementById('stat-best-shot-badge');
   statBestShotSubEl = document.getElementById('stat-best-shot-sub');
   statPerksEl = document.getElementById('stat-perks');
+  summaryRackEl = document.getElementById('summary-rack');
   summaryPerksEl = document.getElementById('summary-perks');
   overtimeBtn = document.getElementById('overtime-btn');
   shareRunBtn = document.getElementById('share-run-btn');
   runBackBtn = document.getElementById('run-back-btn');
 
+  buildOverlay = document.getElementById('build-overlay');
+  buildSubtitleEl = document.getElementById('build-subtitle');
+  buildContentEl = document.getElementById('build-content');
+  buildCloseBtn = document.getElementById('build-close-btn');
+
   if (!initialized) {
     initialized = true;
+
+    const handleOpenBuild = (e) => {
+      e.stopPropagation();
+      sound.unlock();
+      openBuildSheet();
+    };
+    if (playstylesRowEl) playstylesRowEl.addEventListener('click', handleOpenBuild);
+    if (perksRowEl) perksRowEl.addEventListener('click', handleOpenBuild);
+
+    if (buildCloseBtn) {
+      buildCloseBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeBuildSheet();
+      });
+    }
+    if (buildOverlay) {
+      buildOverlay.addEventListener('click', (e) => {
+        if (e.target === buildOverlay) {
+          e.stopPropagation();
+          closeBuildSheet();
+        }
+      });
+    }
 
     muteBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -178,7 +276,7 @@ export function initUI(handlers = {}) {
     restartBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       sound.unlock();
-      const needsConfirm = state.run.phase === 'PLAYING' && (state.run.roundNum > 1 || state.run.roundScore > 0);
+      const needsConfirm = (state.run.phase === 'PLAYING' || state.run.phase === 'DRAFT') && (state.run.roundNum > 1 || state.run.roundScore > 0);
       if (needsConfirm && !restartConfirmTimer) {
         restartBtn.classList.add('confirm-restart');
         showStatusPill('TAP RESTART AGAIN TO RESET', 2200);
@@ -245,13 +343,190 @@ export function showStatusPill(text, duration = 0) {
   }
 }
 
+export function showCourtToast(biome, isHighStakes = false) {
+  if (!courtToastEl || !biome) return;
+  if (courtToastTimeout) {
+    clearTimeout(courtToastTimeout);
+    courtToastTimeout = null;
+  }
+  const kickerHtml = isHighStakes ? '<span class="toast-kicker">HIGH-STAKES · +20% GOALS</span>' : '';
+  courtToastEl.innerHTML = `${kickerHtml}<span class="toast-biome">${biome.name.toUpperCase()}</span>`;
+  courtToastEl.style.setProperty('--toast-accent', biome.accent || '#F97316');
+  courtToastEl.classList.remove('visible');
+  void courtToastEl.offsetWidth;
+  courtToastEl.classList.add('visible');
+  courtToastTimeout = setTimeout(() => {
+    courtToastTimeout = null;
+    if (courtToastEl) courtToastEl.classList.remove('visible');
+  }, 1800);
+}
+
+function renderBuildSheet() {
+  if (!buildSubtitleEl || !buildContentEl) return;
+  const run = state.run;
+  const b = BIOMES[run.biomeIdx];
+  const roundLabel = formatRoundLabel(run);
+  buildSubtitleEl.textContent = `${b.name} · ${roundLabel}${run.courtIsHighStakes ? ' · HIGH-STAKES' : ''}`;
+
+  const hotRack = isHotRackActive();
+  const rerollReady = run.courtRerollsLeft > 0;
+  const sections = [
+    `<div class="build-reroll-chip${rerollReady ? '' : ' used'}">${rerollReady ? '🎲 Reroll: Ready' : '🎲 Reroll: Refills next court'}</div>`
+  ];
+
+  // PLAYSTYLES (X / 3)
+  let psHtml = `<div class="build-section"><div class="build-section-hdr">PLAYSTYLES (${run.playstyles.length} / 3)</div>`;
+  for (let i = 0; i < 3; i++) {
+    const slot = run.playstyles[i];
+    if (slot) {
+      const def = PLAYSTYLES.find(p => p.id === slot.id);
+      if (def) {
+        const nextHtml = slot.level < 3
+          ? `<div class="build-item-next">Next (LV.${slot.level + 1}): ${def.levels[slot.level]}</div>`
+          : '';
+        psHtml += `
+          <div class="build-item ps-equipped">
+            <span class="build-item-icon">${def.icon}</span>
+            <div class="build-item-body">
+              <div class="build-item-head">
+                <span class="build-item-name">${def.name}</span>
+                <span class="build-badge">LV.${slot.level}</span>
+              </div>
+              <div class="build-item-desc">${def.levels[slot.level - 1]}</div>
+              ${nextHtml}
+            </div>
+          </div>`;
+      }
+    } else {
+      psHtml += `<div class="build-empty" style="margin-bottom:6px;">Empty Slot — Draft a Playstyle</div>`;
+    }
+  }
+  psHtml += '</div>';
+  sections.push(psHtml);
+
+  // PERKS & BOOSTS
+  let pbItems = '';
+  run.activeBoosts.forEach((ab) => {
+    if (ab.roundsLeft <= 0) return;
+    const def = TEMP_BOOSTS.find(t => t.id === ab.id);
+    if (!def) return;
+    const rTxt = ab.roundsLeft === 1 ? '1 round left' : `${ab.roundsLeft} rounds left`;
+    pbItems += `
+      <div class="build-item boost-item">
+        <span class="build-item-icon">${def.icon}</span>
+        <div class="build-item-body">
+          <div class="build-item-head">
+            <span class="build-item-name">${def.name}</span>
+            <span class="build-badge boost">${rTxt}</span>
+          </div>
+          <div class="build-item-desc">${def.desc}</div>
+        </div>
+      </div>`;
+  });
+  Object.keys(run.perks).forEach((id) => {
+    const def = ALL_PERKS.find(x => x.id === id);
+    if (!def) return;
+    const cnt = run.perks[id];
+    const isRR = !!def.plus;
+    const isCleansed = !!run.cleansedRisks[id];
+    if (isRR) {
+      const cls = isCleansed ? 'gold-item' : 'crimson-item';
+      const badge = isCleansed ? '<span class="build-badge">CLEANSED</span>' : '';
+      const minusHtml = isCleansed ? '' : `<div class="build-rr-line minus">${def.minus}</div>`;
+      pbItems += `
+        <div class="build-item ${cls}">
+          <span class="build-item-icon">${def.icon}</span>
+          <div class="build-item-body">
+            <div class="build-item-head">
+              <span class="build-item-name">${def.name}</span>
+              ${badge}
+            </div>
+            <div class="build-rr-line plus">${def.plus}</div>
+            ${minusHtml}
+          </div>
+        </div>`;
+    } else {
+      const stackBadge = cnt > 1 ? `<span class="build-badge">x${cnt}</span>` : '';
+      pbItems += `
+        <div class="build-item${def.gold ? ' gold-item' : ''}">
+          <span class="build-item-icon">${def.icon}</span>
+          <div class="build-item-body">
+            <div class="build-item-head">
+              <span class="build-item-name">${def.name}</span>
+              ${stackBadge}
+            </div>
+            <div class="build-item-desc">${def.desc}</div>
+          </div>
+        </div>`;
+    }
+  });
+  sections.push(
+    `<div class="build-section"><div class="build-section-hdr">PERKS &amp; BOOSTS</div>${pbItems || '<div class="build-empty">None yet</div>'}</div>`
+  );
+
+  // BALL RACK (N BALLS)
+  const useLiveQueue = run.phase === 'PLAYING' && run.roundQueue.length > 0;
+  const rackList = useLiveQueue ? run.roundQueue : run.persistentRack;
+  let rackHtml = `<div class="build-section"><div class="build-section-hdr">BALL RACK (${rackList.length} ${rackList.length === 1 ? 'BALL' : 'BALLS'})</div>`;
+  rackList.forEach((spec, idx) => {
+    const isNext = useLiveQueue && idx === 0;
+    const badge = useLiveQueue
+      ? `<span class="build-badge ${isNext ? 'next' : 'queue'}">${isNext ? 'NEXT' : `#${idx + 1}`}</span>`
+      : '';
+    rackHtml += `
+      <div class="build-item${isNext ? ' next-ball' : ''}">
+        <span class="build-ball-dot" style="${getBallDotStyle(spec, hotRack)}"></span>
+        <div class="build-item-body">
+          <div class="build-item-head">
+            <span class="build-item-name">${getBallDisplayName(spec, hotRack)}</span>
+            ${badge}
+          </div>
+          <div class="build-item-desc">${getBallTraitNote(spec, hotRack)}</div>
+        </div>
+      </div>`;
+  });
+  rackHtml += '</div>';
+  sections.push(rackHtml);
+
+  buildContentEl.innerHTML = sections.join('');
+}
+
+export function openBuildSheet() {
+  if (!buildOverlay) return;
+  renderBuildSheet();
+  state.run.buildOpen = true;
+  buildOverlay.classList.add('visible');
+  if (uiHandlers.onBuildToggle) uiHandlers.onBuildToggle(true);
+}
+
+export function closeBuildSheet() {
+  if (!buildOverlay) return;
+  const wasOpen = state.run.buildOpen || buildOverlay.classList.contains('visible');
+  state.run.buildOpen = false;
+  buildOverlay.classList.remove('visible');
+  if (wasOpen && uiHandlers.onBuildToggle) uiHandlers.onBuildToggle(false);
+}
+
 export function updateHUD() {
   if (!roundPillEl) return;
   const run = state.run;
-  const b = BIOMES[run.biomeIdx];
 
-  roundPillEl.textContent = run.overtime ? `OT R${run.roundNum}` : `R${run.roundNum}/10`;
-  courtNameEl.textContent = b.name;
+  roundPillEl.textContent = formatRoundLabel(run);
+
+  if (courtPipsEl) {
+    const pos = getCourtPosition(run.roundNum);
+    let pipsHtml = '';
+    for (let p = 1; p <= 3; p++) {
+      if (p < pos) pipsHtml += '<span class="court-pip done">●</span>';
+      else if (p === pos) pipsHtml += p === 3 ? '<span class="court-pip active finale">★</span>' : '<span class="court-pip active">●</span>';
+      else pipsHtml += '<span class="court-pip upcoming">○</span>';
+    }
+    courtPipsEl.innerHTML = pipsHtml;
+  }
+
+  if (stakesPillEl) {
+    stakesPillEl.style.display = run.courtIsHighStakes ? 'inline-flex' : 'none';
+  }
 
   if (run.bossCounter) {
     const def = OT_BOSS_COUNTERS.find(c => c.id === run.bossCounter);
@@ -272,10 +547,10 @@ export function updateHUD() {
   const pct = Math.min(100, Math.round((run.roundScore / run.targetScore) * 100));
   progressFillEl.style.width = `${pct}%`;
   progressFillEl.classList.toggle('cleared', run.roundScore >= run.targetScore);
-  progressScoreEl.textContent = `${run.roundScore} / ${run.targetScore}`;
-  totalScoreLblEl.textContent = `TOT ${run.totalScore}`;
+  progressScoreEl.textContent = `${fmtNum(run.roundScore)} / ${fmtNum(run.targetScore)}`;
+  totalScoreLblEl.textContent = `TOT ${fmtNum(run.totalScore)}`;
 
-  // 3 Always-Visible Playstyle Sockets
+  // 3 Compact Playstyle Sockets + subtle build-inspector info cue
   if (playstylesRowEl) {
     playstylesRowEl.innerHTML = '';
     for (let i = 0; i < 3; i++) {
@@ -286,11 +561,16 @@ export function updateHUD() {
         el.className = 'ps-slot equipped';
         el.innerHTML = `<span class="ps-slot-label"><span class="ps-slot-icon">${def ? def.icon : '⭐'}</span><span class="ps-slot-name">${def ? def.name : slot.id}</span></span><span class="ps-level">L${slot.level}</span>`;
       } else {
-        el.className = 'ps-slot';
-        el.textContent = '—';
+        el.className = 'ps-slot empty';
+        el.textContent = '+';
       }
       playstylesRowEl.appendChild(el);
     }
+    const cue = document.createElement('span');
+    cue.className = 'build-info-cue';
+    cue.setAttribute('aria-hidden', 'true');
+    cue.textContent = 'ⓘ';
+    playstylesRowEl.appendChild(cue);
   }
 
   perksRowEl.innerHTML = '';
@@ -308,7 +588,7 @@ export function updateHUD() {
   if (run.carryoverPts > 0) {
     const c = document.createElement('span');
     c.className = 'perk-chip carryover';
-    c.textContent = `🏦 +${run.carryoverPts}`;
+    c.textContent = `🏦 +${fmtNum(run.carryoverPts)}`;
     perksRowEl.appendChild(c);
   }
 
@@ -336,7 +616,7 @@ export function updateHUD() {
 
 function showSwapPlaystylePanel(kicker, newOffer, onSwap, onCancel) {
   if (!draftOverlay) return;
-  draftKickerEl.textContent = `NEW: ${newOffer.icon} ${newOffer.name} · LV.1`;
+  draftKickerEl.textContent = `NEW: ${newOffer.icon} ${newOffer.name} · LV.${newOffer.startLevel || 1}`;
   draftTitleEl.textContent = 'REPLACE WHICH PLAYSTYLE?';
 
   const wrap = document.createElement('div');
@@ -392,12 +672,18 @@ export function showDraftOverlay(kicker, title, offers, nextRound) {
       : (offer.gold ? ' gold-card'
       : (offer.kind === 'ball' || offer.kind === 'upgrade' ? ' ball-card' : ''))));
     btn.className = `draft-card${cls}`;
+    const prevHtml = offer.prevDesc
+      ? `<div class="draft-prev">Now (LV.${offer.prevLevel || 1}): ${offer.prevDesc}</div>`
+      : '';
     const bodyHtml = offer.crimson
       ? `<div class="rr-lines"><div class="rr-plus">${offer.plus}</div><div class="rr-minus">${offer.minus}</div></div>`
-      : `<div class="draft-desc">${offer.desc}</div>`;
+      : `${prevHtml}<div class="draft-desc">${offer.desc}</div>`;
+    const badgeHtml = offer.badgeIcon
+      ? `<span class="draft-icon-badge">${offer.badgeIcon}</span>`
+      : '';
     btn.innerHTML = `
       ${offer.combo ? '<span class="combo-pill">★ COMBO</span>' : ''}
-      <div class="draft-icon">${offer.icon}</div>
+      <div class="draft-icon">${offer.icon}${badgeHtml}</div>
       <div class="draft-info">
         <div class="draft-tag">${offer.tag}</div>
         <div class="draft-name">${offer.name}</div>
@@ -421,8 +707,23 @@ export function showDraftOverlay(kicker, title, offers, nextRound) {
     wrap.appendChild(btn);
   });
 
+  const rerollBtn = document.createElement('button');
+  rerollBtn.type = 'button';
+  rerollBtn.className = 'draft-reroll-btn';
+  if (state.run.courtRerollsLeft > 0) {
+    rerollBtn.textContent = '🎲 REROLL · 1 THIS COURT';
+    rerollBtn.addEventListener('click', () => {
+      sound.unlock();
+      if (uiHandlers.onRerollDraft) uiHandlers.onRerollDraft(kicker, title, offers, nextRound);
+    });
+  } else {
+    rerollBtn.textContent = '🎲 REROLL USED · REFILLS NEXT COURT';
+    rerollBtn.disabled = true;
+  }
+
   draftContentEl.innerHTML = '';
   draftContentEl.appendChild(wrap);
+  draftContentEl.appendChild(rerollBtn);
   draftOverlay.classList.add('visible');
 }
 
@@ -430,6 +731,15 @@ export function showRouteForkOverlay(kicker, title, forks, nextRound) {
   if (!draftOverlay) return;
   draftKickerEl.textContent = kicker;
   draftTitleEl.textContent = title;
+
+  const rerollPill = document.createElement('div');
+  if (state.run.courtRerollsLeft === 0) {
+    rerollPill.className = 'fork-reroll-pill refill';
+    rerollPill.textContent = '🎲 REROLL REFILLS ON NEXT COURT';
+  } else {
+    rerollPill.className = 'fork-reroll-pill';
+    rerollPill.textContent = '🎲 1 REROLL READY NEXT COURT';
+  }
 
   const forkGrid = document.createElement('div');
   forkGrid.className = 'fork-grid';
@@ -439,9 +749,15 @@ export function showRouteForkOverlay(kicker, title, forks, nextRound) {
     const isHigh = fork.tier === 'high';
     const reward = fork.reward;
     const lblCls = reward.kind === 'boost' ? ' boost' : (reward.crimson ? ' crimson' : (reward.gold || reward.kind === 'playstyle' ? ' gold' : ''));
+    const rewardPrevHtml = reward.prevDesc
+      ? `<div class="draft-prev">Now (LV.${reward.prevLevel || 1}): ${reward.prevDesc}</div>`
+      : '';
     const rewardBody = reward.crimson
       ? `<div class="rr-lines"><div class="rr-plus">${reward.plus}</div><div class="rr-minus">${reward.minus}</div></div>`
-      : `<div class="fork-reward-desc">${reward.desc}</div>`;
+      : `${rewardPrevHtml}<div class="fork-reward-desc">${reward.desc}</div>`;
+    const rewardBadgeHtml = reward.badgeIcon
+      ? `<span class="fork-icon-badge">${reward.badgeIcon}</span>`
+      : '';
     const obstaclesHtml = fork.toys.map((tk) => {
       const m = TOY_META[tk];
       return `<span class="fork-obstacle">${m.icon} ${m.label}</span>`;
@@ -453,12 +769,12 @@ export function showRouteForkOverlay(kicker, title, forks, nextRound) {
       <div class="fork-top">
         <div class="fork-biome-pill" style="background:${b.banner}">${b.name}</div>
         <div class="fork-court-name">${isHigh ? 'HIGH-STAKES' : 'STANDARD'}</div>
-        <div class="fork-goal-sub${isHigh ? ' stakes' : ''}">${isHigh ? '+25% GOAL' : 'Normal Goal'}</div>
+        <div class="fork-goal-sub${isHigh ? ' stakes' : ''}">${isHigh ? '+20% GOALS · 3R' : 'Normal Goals · 3 Rounds'}</div>
         <div class="fork-obstacles">${obstaclesHtml}</div>
       </div>
       <div class="fork-bottom">
         <div class="fork-reward-lbl${lblCls}">${reward.tag}${reward.combo ? ' ★' : ''}</div>
-        <div class="fork-reward-name">${reward.icon} ${reward.name}</div>
+        <div class="fork-reward-name"><span class="fork-reward-icon">${reward.icon}${rewardBadgeHtml}</span><span>${reward.name}</span></div>
         ${rewardBody}
       </div>
     `;
@@ -480,6 +796,7 @@ export function showRouteForkOverlay(kicker, title, forks, nextRound) {
   });
 
   draftContentEl.innerHTML = '';
+  draftContentEl.appendChild(rerollPill);
   draftContentEl.appendChild(forkGrid);
   draftOverlay.classList.add('visible');
 }
@@ -497,19 +814,32 @@ export function showSummaryOverlay(victory) {
 
   summaryKickerEl.textContent = victory ? 'GAUNTLET CONQUERED!' : 'OUT OF BALLS';
   summaryKickerEl.classList.toggle('victory', victory);
-  summaryScoreEl.textContent = run.totalScore;
-  summarySubEl.textContent = `BEST RUN: ${run.bestScore}`;
-  statRoundEl.textContent = run.overtime ? `OT R${run.roundNum}` : `R${run.roundNum}/10`;
-  statBestEl.textContent = run.bestScore;
-  if (statBestShotEl) statBestShotEl.textContent = run.bestShot;
+  summaryScoreEl.textContent = fmtNum(run.totalScore);
+  summarySubEl.textContent = `BEST RUN: ${fmtNum(run.bestScore)}`;
+  statRoundEl.textContent = formatRoundLabel(run);
+  statBestEl.textContent = fmtNum(run.bestScore);
+  if (statBestRunBadgeEl) statBestRunBadgeEl.style.display = run.isNewBestRun ? 'inline-flex' : 'none';
+  if (statBestShotEl) statBestShotEl.textContent = fmtNum(run.bestShot);
   if (statBestShotBadgeEl) statBestShotBadgeEl.style.display = run.isNewBestShot ? 'inline-flex' : 'none';
   if (statBestShotSubEl) {
-    statBestShotSubEl.textContent = (!run.isNewBestShot && run.bestShotEver > 0) ? `ALL-TIME: ${run.bestShotEver}` : '';
+    statBestShotSubEl.textContent = (!run.isNewBestShot && run.bestShotEver > 0) ? `ALL-TIME: ${fmtNum(run.bestShotEver)}` : '';
   }
   const perkTotal = Object.values(run.perks).reduce((a, b) => a + b, 0);
   statPerksEl.textContent = run.playstyles.length + perkTotal;
 
   overtimeBtn.classList.toggle('visible', victory);
+
+  if (summaryRackEl) {
+    summaryRackEl.innerHTML = '';
+    const hotRack = isHotRackActive();
+    run.persistentRack.forEach((spec) => {
+      const dot = document.createElement('span');
+      dot.className = 'summary-ball-dot';
+      dot.style.cssText = getBallDotStyle(spec, hotRack);
+      dot.title = getBallDisplayName(spec, hotRack);
+      summaryRackEl.appendChild(dot);
+    });
+  }
 
   summaryPerksEl.innerHTML = '';
   run.playstyles.forEach((ps) => {
@@ -540,6 +870,7 @@ export function showSummaryOverlay(victory) {
 
 export function hideOverlays() {
   clearRestartConfirm();
+  closeBuildSheet();
   if (summaryTimeout) {
     clearTimeout(summaryTimeout);
     summaryTimeout = null;

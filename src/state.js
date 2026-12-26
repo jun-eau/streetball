@@ -72,7 +72,9 @@ export const state = {
   run: {
     roundNum: 1,
     targetScore: 10,
-    roundTargetMult: 1,
+    courtTargetMult: 1,
+    courtIsHighStakes: false,
+    courtBaseToys: ['ring'],
     biomeIdx: 0,
     biomeBag: [],
     toyCooldowns: {},
@@ -96,6 +98,11 @@ export const state = {
       return 0;
     })(),
     isNewBestShot: false,
+    isNewBestRun: false,
+    buildOpen: false,
+    courtRerollsLeft: 1,
+    draftsSincePlaystyle: 0,
+    currentDraftSawPlaystyle: false,
     persistentRack: [],
     roundQueue: [],
     perks: {},

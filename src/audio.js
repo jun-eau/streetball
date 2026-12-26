@@ -272,6 +272,25 @@ export class SoundEngine {
     } catch (_) {}
   }
 
+  playReroll() {
+    if (this.muted || !this.ctx) return;
+    try {
+      const now = this.ctx.currentTime;
+      [380, 520, 740].forEach((f, i) => {
+        const t = now + i * 0.035;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = i % 2 === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(0.14, t + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+        osc.connect(g); g.connect(this.ctx.destination);
+        osc.start(t); osc.stop(t + 0.1);
+      });
+    } catch (_) {}
+  }
+
   playMiss() {
     if (this.muted || !this.ctx) return;
     try {
@@ -309,4 +328,5 @@ export const playChime = (step) => sound.playChime(step);
 export const playFanfare = () => sound.playFanfare();
 export const playSlam = () => sound.playSlam();
 export const playRainmakerTick = () => sound.playRainmakerTick();
+export const playReroll = () => sound.playReroll();
 export const playMiss = () => sound.playMiss();

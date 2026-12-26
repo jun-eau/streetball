@@ -6,7 +6,7 @@ A 1-player, portrait 2D Canvas roguelike basketball game designed for one-handed
 All physics, court layout, and pointer input operate inside a fixed **`450×800` virtual logical court** (`WORLD_W × WORLD_H`) that scales uniformly to fit any viewport while keeping HTML HUD and overlays pinned to the scaled court bounds via CSS custom properties (`--court-w`, `--court-h`, `--court-left`, `--court-top`).
 
 ## Core Virtual Constants & Physics Invariants
-- **Court & Input Tunables (`src/constants.js`):** `WORLD_W=450`, `WORLD_H=800`, `BALL_R=17`, `FLOOR_Y=724`, `CEILING_Y=108`, `RAINMAKER_Y=152`, `GRAVITY=1550`, `FIXED_DT=1/240`, `MAX_PULL_PX=105`, `DEAD_ZONE_PX=13` (launch scale multiplied by `150/105` so max shot power is unchanged with a shorter thumb pull).
+- **Court & Input Tunables (`src/constants.js`):** `WORLD_W=450`, `WORLD_H=800`, `BALL_R=17`, `FLOOR_Y=724`, `CEILING_Y=116`, `RAINMAKER_Y=160`, `GRAVITY=1550`, `FIXED_DT=1/240`, `MAX_PULL_PX=105`, `DEAD_ZONE_PX=13` (launch scale multiplied by `150/105` so max shot power is unchanged with a shorter thumb pull).
 - **Zero External Assets / Zero Bundler Required:** Procedural Canvas 2D visuals, Web Audio API synth, and `navigator.vibrate()` haptics via native ES Modules (`<script type="module" src="src/main.js">`).
 - **120Hz Physics Determinism:** Fixed-timestep physics (`1/240s` sub-steps) for identical trajectories across 60Hz and 120Hz displays.
 - **Mobile Rendering Budget:**
@@ -14,7 +14,7 @@ All physics, court layout, and pointer input operate inside a fixed **`450×800`
   - Pre-render all static biome scenery once per round/resize onto offscreen `bgCanvas` and stamp via a single `drawImage()`.
   - **Never use `ctx.shadowBlur`** (use concentric translucent strokes/circles instead).
   - Keep pre-allocated object pools / ring buffers for particles (`240`) and trails (`14`).
-- **Touch, Lifecycle & Storage Safety:** `touch-action: none`, `overscroll-behavior: none`, `window` blur / `visibilitychange` aim cancellation, scrollable `.summary-card` / `#draft-overlay` on compact screens, and `try/catch` wrappers around `localStorage` (`BEST_KEY`, `BEST_SHOT_KEY`, `MUTED_KEY`).
+- **Touch, Lifecycle & Storage Safety:** `touch-action: none`, `overscroll-behavior: none`, `window` blur / `visibilitychange` aim cancellation, scrollable `.summary-card`, `#draft-overlay`, and `.build-card` on compact screens, and `try/catch` wrappers around `localStorage` (`BEST_KEY`, `BEST_SHOT_KEY`, `MUTED_KEY`).
 - **Unified Physics-Stepped Aiming Preview:** Dotted trajectory preview steps through the exact same forces as live shots (left wall when `wall_rider` active & not `dead_walls`, bouncy ceiling when active & not `dead_walls`, portals, boost rings, low-G bubbles, `heavy_air`, power shot, `heavy_hitter`, split forks, descending rim-magnet). Default stops at the Apex Diamond (`pastApexLimit = 0`), `long_sight` extends (`pastApexLimit = 65`, `maxSteps = 230`), `short_aim` cuts at `0.65 × apexStep`.
 - **Solved Gameplay Edge Cases (Do Not Regress):**
   - **Bulletproof Swept Rim-Plane Scoring:** Single continuous swept segment check across `planeY = ry + 6` (`b.state === 'FLYING'`, `!isCapped`, `b.y > prevY`, `prevY <= planeY && b.y >= planeY`, `Math.abs(crossX - h.x) <= h.rimW * 0.5`). No `enteredRim` state machine.
@@ -24,13 +24,31 @@ All physics, court layout, and pointer input operate inside a fixed **`450×800`
   - **Magnet:** Target `(hoop.x, hoop.y - 8)`, activate only on descent (`vy > -50`).
   - **3-Arc Solvability Check:** Verify at least 1 clean arc exists on every spawn before locking ball/obstacle placement.
 
-## Shipped V3.0 Architecture
-- **Clean Round 1 Baseline:** Every run starts from scratch with 5 Standard Balls, **no** Left Wall bounce, and **no** Rainmaker gold line until unlocked via Playstyles.
-- **3-Slot Playstyle Engine (`PLAYSTYLES`):** 10 build-defining Playstyles (`rainmaker`, `wall_rider`, `alley_oop`, `pure_sniper`, `pinball_wizard`, `bank_shot_pro`, `roof_shot`, `ring_master`, `overkill_bank`, `gravity_slam`), each Lv.1–Lv.3 with full-width HUD sockets and a 1-tap **"Replace which Playstyle?"** Swap panel when all 3 slots are full.
-- **Balls, Perks & Boosts:** 5 base balls × 4 upgrades (+ Tier-2 SUPER upgrades), 6 Core Perks (`long_sight`, `soft_rim`, `extra_ball`, `clutch_closer`, `quick_fire`, `heavy_hitter`), 4 Risk & Reward cards, and 6 Temp Boosts (hard-capped at **4 rounds**).
-- **Standard vs. High-Stakes Court Forks:** Even-round 2-card forks pit a **Standard** court (`1.0×` goal, 1 light obstacle) against a **High-Stakes** court (`1.25×` goal, tougher/dual compatible hazards, guaranteed Playstyle / Risk & Reward / R7+ Cleanse or Super reward).
-- **Exponential Overtime & Boss Counter-Rules:** `GAUNTLET_TARGETS = [10, 14, 18, 23, 29, 36, 44, 54, 66, 85]` for R1–10; R11+ scales via `Math.round(85 * Math.pow(1.36, r - 10))` with `1.25×` OT Boss spikes every 3rd round (`R13, R16, R19...`). Each OT Boss rolls a non-repeating counter-rule from `OT_BOSS_COUNTERS` (`dead_walls`, `swish_only`, `heavy_air`, `no_rings`).
-- **HUD, Reliability & Sharing:** Stacked full-width `#playstyles-row`, normal-flow `#status-pill` below `#perks-row` (zero overlap), 2-tap accidental-restart guard, persisted mute toggle (`MUTED_KEY`), `2×2` Run Summary stats with Highest Single-Shot tracker (`BEST_SHOT_KEY`), and 1-tap **SHARE RUN** recap button.
+## Shipped V4.0 Architecture
+- **Clean Round 1 Baseline (No Starting Decks):** Every run starts from scratch with 5 Standard Balls, **no** Left Wall bounce, and **no** Rainmaker gold line until unlocked via Playstyles.
+- **5-Act, 15-Round Gauntlet & 3-Round Courts:**
+  - `GAUNTLET_ROUNDS = 15`, `GAUNTLET_TARGETS = [10, 14, 19, 24, 31, 40, 50, 62, 76, 94, 115, 140, 170, 205, 250]`.
+  - New Court Fork every 3 rounds (`R3, R6, R9, R12, R18, R21...`), tracked by `getCourtPosition(r)` (`1`, `2`, `3`).
+  - Intra-court 3-round escalation: `pos 1` (`● ○ ○`) court signature hazard → `pos 2` (`● ● ○`) adds 1 compatible secondary toy → `pos 3` (`● ● ★`) `'COURT FINALE · MOVING HOOP'` (R12 also adds secondary toy; R15 Final Boss of `twins` / `orbit` / `shrink_portals`).
+  - Victory triggers at `R15` (`!run.overtime`). `SUPER` ball upgrades, `PRO SWAP`, and `CLEANSE` unlock at `R8+`.
+  - **Standard vs. High-Stakes Court Forks:** 2-card forks pit a **Standard** court (`1.0×` goals, 3 rounds, light obstacle) against a **High-Stakes** court (`1.20×` goals committed across all 3 rounds, compatible dual hazards, guaranteed Playstyle / Risk & Reward / R8+ Cleanse or Super reward). Cooldowns apply to `courtBaseToys` only on court exit (`roundNum % 3 === 0`).
+- **Doubling-Every-OT-Court Exponential Curve & Boss Counter-Rules:**
+  - R16+ scales via `Math.round(250 * Math.pow(1.26, r - 15))`, with `1.25×` OT Boss spikes every 3rd round (`R18, R21, R24, R27, R30...`: `R16=315, R18=625, R21=1250, R24=2501, R27=5004, R30=10010`).
+  - Each OT Boss rolls a non-repeating counter-rule from `OT_BOSS_COUNTERS` (`dead_walls`, `swish_only`, `heavy_air`, `no_rings`).
+- **3-Slot Playstyle Engine (`PLAYSTYLES`):** 10 build-defining Playstyles (`rainmaker`, `wall_rider`, `alley_oop`, `pure_sniper`, `pinball_wizard`, `bank_shot_pro`, `roof_shot`, `ring_master`, `overkill_bank`, `gravity_slam`), each Lv.1–Lv.3 with compact HUD chips, R1 dashed `+` pips, and a 1-tap **"Replace which Playstyle?"** Swap panel when all 3 slots are full.
+- **Organic Booster-Pack Draft RNG, OT Lv.2 Playstyles & Per-Court Reroll:**
+  - Weighted category pool (`ball: 0.30, playstyle: 0.26, perk: 0.18, boost: 0.14, risk: 0.12`) with 4 guardrails: (1) zero duplicate `offerKey`s & zero incompatible perks (`long_sight` + `short_aim`) in one hand, (2) max 2 cards per category, (3) R1 guaranteed Playstyle + 2-draft Playstyle pity timer (`draftsSincePlaystyle`), (4) deep-OT fallback + Fisher-Yates shuffle.
+  - Clean Playstyle New/Upgrade split (no upgrade double-dip): `65%` New / `35%` Upgrade when `< 3` slots, `55%` Upgrade / `45%` New when full.
+  - **Overtime Lv.2 Playstyles:** All newly drafted Overtime (R16+) Playstyles enter at `Lv.2` (both direct equip and 3-slot Swap).
+  - **1 Reroll Per 3-Round Court (`courtRerollsLeft`):** Usable on Draft 1 or Draft 2 of a court (no takes backsies, swap-cancel safe, excludes all 3 discarded `offerKey`s, plays `playReroll()` arpeggio). Never available on Next Court Forks (shows `.fork-reroll-pill` refill indicator); refills to `1` only when entering a new court (`isNewCourt === true`).
+- **Balls, Perks & Boosts:** 5 base balls × 4 upgrades (+ Tier-2 SUPER upgrades), 6 Core Perks (`long_sight`, `soft_rim`, `extra_ball`, `clutch_closer`, `quick_fire`, `heavy_hitter`), 4 Risk & Reward cards (`wind_run`: `'+ 2 extra balls every round'`), and 6 Temp Boosts (hard-capped at **4 rounds**).
+- **Scoreboard-First HUD, Build Inspector & Summary Polish:**
+  - Court-scaled `clamp()` typography anchored to `var(--court-w)`, 2-line `.hud-left` (`#round-pill` + `#court-pips` + `#stakes-pill` (`+20%`) + comma-formatted `#total-score-lbl`; chunky centered tabular hero `.progress-wrap`; `#overtime-tag` below bar).
+  - 1.8s `#court-toast` banner (fires only on `isNewCourt`, with crimson/gold `HIGH-STAKES · +20% GOALS` kicker when active).
+  - Compact `#playstyles-row` chips + `ⓘ` cue; tapping `#playstyles-row` or `#perks-row` opens `#build-overlay` (`z-index: 40`, live or mid-draft, showing Reroll status, Playstyles with next-level preview, Perks/Boosts, and Ball Rack in shot order).
+  - Z-index layering: `#court-toast (15) < #draft-overlay (20) < #hud (25) < #gameover-overlay (30) < #build-overlay (40)`; lightened `#draft-overlay` top gradient; 2-tap `#restart-btn` guard across `PLAYING` and `DRAFT`.
+  - Floor-apron loaded-ball pill (`x = 14, y = FLOOR_Y + 10`, dims to `0.24` alpha on drag) above `rackY = FLOOR_Y + 52`.
+  - Corner-badge draft icons (`.draft-icon-badge` / `.fork-icon-badge`), Playstyle upgrade delta (`Now (LV.X)`), comma-formatted scores (`fmtNum`), `NEW!` badges on both Best Run & Best Shot, `#summary-rack` colored dots, and 1-tap `SHARE RUN` recap.
 - **UX & Copy Rules:** Plain-English, 2-second readability on every card; bold icon, 2–3 word title, and concise line (Risk & Reward cards split explicitly into green `+` and red `-`).
 
 ## Verification Workflow
@@ -42,7 +60,7 @@ All physics, court layout, and pointer input operate inside a fixed **`450×800`
   - Tall mobile: `448×997` (`deviceScaleFactor: 2`)
   - Desktop landscape: `1280×800` (`deviceScaleFactor: 1`)
 
-## Future Ideas / Post-V3.0 Backlog
+## Future Ideas / Post-V4.0 Backlog
 - **Daily Seeded Run:** Shared daily seed for friend leaderboard comparisons.
 - **Additional Playstyles & Biomes:** Expand synergy archetypes and cached seasonal court themes.
 - **Run History / Best-Build Cards:** Optional local archive of top runs and peak shots.
@@ -53,21 +71,21 @@ Strictly acyclic 3-tier ES-module DAG (**Tier 0 → Tier 1 → Tier 2**). Horizo
 ```text
 Root
 ├── index.html           Clean PWA markup, OG/iOS meta + <script type="module" src="src/main.js">
-├── styles.css           Layout, stacked HUD, Playstyle sockets, forks & scrollable summary overlays
+├── styles.css           Layout, Scoreboard HUD, court pips, Playstyle chips, reroll, forks & build/summary overlays
 ├── manifest.json        Standalone portrait PWA manifest
 └── icon.svg             App icon (any + maskable)
 
 Tier 0 — Leaf Modules (ZERO imports from other src/* files; audio.js reads/writes state.muted only)
-  ├── src/constants.js   Pure static data (BIOMES, PLAYSTYLES, BASE_BALLS, BALL_UPGRADES, PERKS, TEMP_BOOSTS, GAUNTLET_TARGETS, OT_BOSS_COUNTERS, physics tunables)
+  ├── src/constants.js   Pure static data (BIOMES, PLAYSTYLES, BASE_BALLS, BALL_UPGRADES, PERKS, TEMP_BOOSTS, GAUNTLET_ROUNDS, GAUNTLET_TARGETS, getCourtPosition, isOvertimeBossRound, getTargetForRound, OT_BOSS_COUNTERS, physics tunables)
   ├── src/state.js       Single mutable runtime state object + getPlaystyleLevel, hasPlaystyle, isOnFire, hasBossCounter
-  └── src/audio.js       Web Audio API synth + safe navigator.vibrate() haptics
+  └── src/audio.js       Web Audio API synth (including playReroll) + safe navigator.vibrate() haptics
 
 Tier 1 — Domain Modules (May import ONLY Tier 0; NEVER import each other or main.js)
   ├── src/court.js       Imports: constants, state
   ├── src/physics.js     Imports: constants, state, audio
   └── src/ui.js          Imports: constants, state, audio (calls back via initUI handlers)
 
-Tier 2 — Orchestrator (Imports Tier 0 + Tier 1; wires callbacks, input & game loop)
+Tier 2 — Orchestrator (Imports Tier 0 + Tier 1; wires callbacks, input, organic draft RNG & game loop)
   └── src/main.js        Imports: constants, state, audio, court, physics, ui
 ```
 

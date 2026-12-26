@@ -524,7 +524,7 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
   } = state.court;
 
   bakeBackground(run.biomeIdx);
-  run.targetScore = Math.round(getTargetForRound(run.roundNum) * (run.roundTargetMult || 1));
+  run.targetScore = Math.round(getTargetForRound(run.roundNum) * (run.courtTargetMult || 1));
 
   if (!preserveScore) {
     // Cap Carry Over at 50% of next round's goal
@@ -600,7 +600,7 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
         onStatusPill(s.text, s.dur);
       }
     } else if (run.bossType === 'moving') {
-      if (onStatusPill) onStatusPill('MOVING HOOP', 2000);
+      if (onStatusPill) onStatusPill('COURT FINALE · MOVING HOOP', 2000);
     }
   }
 
@@ -1340,24 +1340,81 @@ function drawRackAndCrowd(ctx, dt) {
   }
 
   const startX = 24;
-  const rackY = FLOOR_Y + (WORLD_H - FLOOR_Y) * 0.48;
+  const rackY = FLOOR_Y + 52;
   const maxShow = Math.min(run.roundQueue.length, 11);
   for (let i = 0; i < maxShow; i++) {
     const spec = run.roundQueue[i];
     const bDef = BASE_BALLS[spec.base];
-    const r = i === 0 ? 12 : 9.5;
-    const bx = startX + i * 25;
-    const jiggle = spec.base === 'super' ? Math.abs(Math.sin(run.clock * 6 + i)) * 4 : 0;
+    const r = i === 0 ? 10.5 : 8.5;
+    const bx = startX + i * 24;
+    const jiggle = spec.base === 'super' ? Math.abs(Math.sin(run.clock * 6 + i)) * 3.5 : 0;
 
     if (spec.ench || hasBoost('hot_rack')) {
       ctx.strokeStyle = spec.ench ? BALL_UPGRADES[spec.ench].color : '#FB923C';
-      ctx.lineWidth = spec.superEnch ? 3.2 : 2.4;
+      ctx.lineWidth = spec.superEnch ? 3.0 : 2.2;
       ctx.beginPath(); ctx.arc(bx, rackY - jiggle, r + 3, 0, Math.PI * 2); ctx.stroke();
     }
 
     ctx.fillStyle = bDef.color;
     ctx.beginPath(); ctx.arc(bx, rackY - jiggle, r, 0, Math.PI * 2); ctx.fill();
     if (i === 0) { ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 2; ctx.stroke(); }
+  }
+
+  // Active Loaded-Ball Pill in top-left of floor apron (zero shadowBlur)
+  if (state.readyBall && run.phase === 'PLAYING') {
+    const rb = state.readyBall;
+    const bDef = BASE_BALLS[rb.base];
+    const parts = [];
+    if (rb.ench) {
+      const uDef = BALL_UPGRADES[rb.ench];
+      parts.push(rb.superEnch ? uDef.superName : uDef.name);
+    }
+    if (rb.superBase) {
+      parts.push(rb.base === 'ring' ? 'GOLD RING BALL' : (rb.base === 'super' ? 'TURBO SUPERBALL' : bDef.name));
+    } else {
+      parts.push(bDef.name);
+    }
+    const leftCount = run.roundQueue.length;
+    let label = `${parts.join(' ').toUpperCase()} · ${leftCount} LEFT`;
+    if (hasBoost('hot_rack') && rb.ench !== 'fire') {
+      label += ' · HOT';
+    }
+
+    ctx.save();
+    ctx.globalAlpha = state.input.active ? 0.24 : 1;
+    ctx.font = '800 10.5px -apple-system, BlinkMacSystemFont, sans-serif';
+    const textW = ctx.measureText(label).width;
+    const pillX = 14;
+    const pillY = FLOOR_Y + 10;
+    const pillH = 20;
+    const pillW = 8 + 10 + 6 + textW + 10;
+
+    ctx.fillStyle = 'rgba(11, 16, 33, 0.88)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 1;
+    roundedRectPath(ctx, pillX, pillY, pillW, pillH, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    const dotX = pillX + 13;
+    const dotY = pillY + pillH * 0.5;
+    if (rb.ench || hasBoost('hot_rack')) {
+      ctx.strokeStyle = rb.ench ? BALL_UPGRADES[rb.ench].color : '#FB923C';
+      ctx.lineWidth = rb.superEnch ? 2.4 : 1.8;
+      ctx.beginPath();
+      ctx.arc(dotX, dotY, 7, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.fillStyle = bDef.color;
+    ctx.beginPath();
+    ctx.arc(dotX, dotY, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#F8FAFC';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, pillX + 24, dotY + 0.5);
+    ctx.restore();
   }
 }
 

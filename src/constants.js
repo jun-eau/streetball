@@ -134,7 +134,7 @@ export const RISK_REWARD_PERKS = [
   { id: 'short_aim',  maxStacks: 1, incompatibleWith: ['long_sight'], name: 'Short Sight',         icon: '🎯', plus: '+ All shots worth x2',   minus: '- Shorter aim line (65%)' },
   { id: 'tiny_rim',   maxStacks: 1, incompatibleWith: [],             name: 'Tiny Rim, Big Swish', icon: '💎', plus: '+ Swishes worth x3',     minus: '- Rim is 15% narrower' },
   { id: 'swish_only', maxStacks: 1, incompatibleWith: [],             name: 'Swish or Nothing',    icon: '🩸', plus: '+ Swishes refund ball',  minus: '- Rim-ins score 0' },
-  { id: 'wind_run',   maxStacks: 1, incompatibleWith: [],             name: 'Wind Runner',         icon: '🌪️', plus: '+ +2 Balls every round', minus: '- Strong wind always blows' }
+  { id: 'wind_run',   maxStacks: 1, incompatibleWith: [],             name: 'Wind Runner',         icon: '🌪️', plus: '+ 2 extra balls every round', minus: '- Strong wind always blows' }
 ];
 
 export const TEMP_BOOSTS = [
@@ -175,15 +175,21 @@ export const TOY_META = {
 
 export const OVERTIME_TWISTS = ['LOW-G', 'BOUNCY FLOOR', 'DOUBLE RINGS', 'STRONG WIND'];
 
-export const GAUNTLET_TARGETS = [10, 14, 18, 23, 29, 36, 44, 54, 66, 85];
+export const GAUNTLET_ROUNDS = 15;
+
+export const GAUNTLET_TARGETS = [10, 14, 19, 24, 31, 40, 50, 62, 76, 94, 115, 140, 170, 205, 250];
+
+export function getCourtPosition(r) {
+  return ((Math.max(1, r) - 1) % 3) + 1;
+}
 
 export function isOvertimeBossRound(r) {
-  return r >= 13 && (r - 10) % 3 === 0;
+  return r >= 18 && (r - 15) % 3 === 0;
 }
 
 export function getTargetForRound(r) {
-  if (r <= 10) return GAUNTLET_TARGETS[Math.max(0, r - 1)];
-  const base = Math.round(85 * Math.pow(1.36, r - 10));
+  if (r <= GAUNTLET_ROUNDS) return GAUNTLET_TARGETS[Math.max(0, r - 1)];
+  const base = Math.round(250 * Math.pow(1.26, r - GAUNTLET_ROUNDS));
   return isOvertimeBossRound(r) ? Math.round(base * 1.25) : base;
 }
 
@@ -198,8 +204,8 @@ export const WORLD_W = 450;
 export const WORLD_H = 800;
 export const BALL_R = 17;
 export const FLOOR_Y = 724;
-export const CEILING_Y = 108;
-export const RAINMAKER_Y = 152;
+export const CEILING_Y = 116;
+export const RAINMAKER_Y = 160;
 export const GRAVITY = 1550;
 
 export const FIXED_DT = 1 / 240;

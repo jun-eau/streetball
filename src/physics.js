@@ -538,6 +538,7 @@ function handleBallScored(ball, hoop, callbacks) {
   }
   if (run.totalScore > run.bestScore) {
     run.bestScore = run.totalScore;
+    run.isNewBestRun = true;
     if (callbacks.onSaveBest) callbacks.onSaveBest(run.bestScore);
   }
 
