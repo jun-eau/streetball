@@ -384,12 +384,18 @@ function integrateBallForces(b, dt, isPreview, simCtx = null) {
 
   // Bouncy Ceiling (Drop Ball triggers plunge immediately; others reflect)
   if (run.hasBouncyCeiling && b.y - b.r < CEILING_Y && b.vy < 0) {
+    const roofLvl = getPlaystyleLevel('roof_shot');
     if (b.base === 'drop' && !b.dropTriggered) {
       b.y = CEILING_Y + b.r;
       b.dropTriggered = true;
       b.vx = 0;
       b.vy = isSuperBall('drop') ? 980 : 780;
       b.omega = 0;
+      registerBounce(b);
+      if (roofLvl > 0) {
+        b.touchedCeiling = true;
+        if (roofLvl >= 3 && !isPreview) b.tempSmasher = true;
+      }
       if (!isPreview) {
         run.ceilingPulse = 1.0;
         run.ceilingHitX = b.x;
@@ -404,7 +410,6 @@ function integrateBallForces(b, dt, isPreview, simCtx = null) {
     } else {
       b.y = CEILING_Y + b.r;
       b.vy = -b.vy * (b.base === 'super' ? 0.96 : 0.86);
-      const roofLvl = getPlaystyleLevel('roof_shot');
       if (roofLvl > 0) {
         b.touchedCeiling = true;
         if (roofLvl >= 2) {
