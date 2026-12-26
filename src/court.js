@@ -1105,6 +1105,7 @@ function createHoop(baseX, baseY, idx = 0) {
   const h = {
     idx,
     baseX, baseY, x: baseX, y: baseY,
+    prevRy: baseY,
     rimW,
     rimRadius: Math.max(3.8, BALL_R * 0.23),
     rimLeftX: baseX - rimW * 0.5,
@@ -1184,6 +1185,10 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
     run.shrinkCount = 0;
     run.activeTwinIdx = 0;
     run.lastTwinScoredIdx = -1;
+    run.twinScoredThisShot = false;
+    run.lastTwinHoopScoredIdx = -1;
+    run.lastSpawnX = null;
+    run.lastSpawnY = null;
     run.bumpersBrokenThisRound = 0;
     run.phase = 'PLAYING';
     run.activePills = [];
@@ -1295,15 +1300,94 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
     const dir = (run.roundNum % 2 === 0) ? -1 : 1;
     run.windX = dir * (hasTwist('STRONG WIND') ? 235 : 195);
   }
+  const rotChance = run.roundNum >= 16 ? 0.65 : (run.roundNum >= 7 ? 0.45 : 0);
+  const pickObstacleAngle = () => {
+    if (Math.random() >= rotChance) return 0;
+    return Math.random() < 0.5 ? Math.PI / 4 : Math.PI / 2;
+  };
+  const pickBlockerSpeed = () => {
+    if (run.roundNum >= 16) return 2.35 + Math.random() * 0.35;
+    if (run.roundNum >= 7) return 2.0 + Math.random() * 0.35;
+    return 1.75 + Math.random() * 0.20;
+  };
+
   if (toys.includes('glass')) {
-    const isMidDivider = Math.random() < 0.45 && !zones.mid.used;
-    const z = claimZone(isMidDivider ? ['mid', 'front'] : ['front', 'mid']);
-    glassPanes.push({ x: z.x, y: z.y, w: 10, h: 78, broken: false });
-    registerFirstSightPill('glass', z.x, z.y - 50);
+    const gAngle = pickObstacleAngle();
+    let gx, gy, gw = 10, gh = 78;
+    if (gAngle === Math.PI / 2) {
+      // Horizontal lid tightly above hoop — must shatter to score
+      gx = hoops[0].x - 4;
+      gy = hoops[0].y - 34;
+      gh = hoops[0].rimW + 18;
+    } else if (gAngle === Math.PI / 4) {
+      const variant = Math.floor(Math.random() * 3);
+      if (variant === 0) {
+        gx = hoops[0].x - 14;
+        gy = hoops[0].y - 46;
+        gh = 84;
+      } else if (variant === 1) {
+        gx = hoops[0].rimLeftX - 18;
+        gy = hoops[0].y - 22;
+        gh = 78;
+      } else {
+        gx = hoops[0].rimLeftX - 78;
+        gy = hoops[0].y - 34;
+        gh = 82;
+      }
+    } else {
+      const vMode = Math.random();
+      if (vMode < 0.35) {
+        gx = hoops[0].rimLeftX - 28;
+        gy = hoops[0].y + 8;
+        gh = 76;
+      } else if (vMode < 0.65) {
+        gx = hoops[0].rimLeftX - 24;
+        gy = hoops[0].y + 42;
+        gh = 70;
+      } else {
+        const isMidDivider = Math.random() < 0.5 && !zones.mid.used;
+        const z = claimZone(isMidDivider ? ['mid', 'front'] : ['front', 'mid']);
+        gx = z.x;
+        gy = z.y;
+        gh = 78;
+      }
+    }
+    glassPanes.push({ x: gx, y: gy, w: gw, h: gh, angle: gAngle, broken: false });
+    registerFirstSightPill('glass', gx, gy - 50);
   }
   if (toys.includes('blocker')) {
-    const z = claimZone(['front', 'mid']);
-    blockers.push({ x: z.x, baseY: z.y, y: z.y, w: 14, h: 64, amp: 54, speed: 2.0, phase: 0, stunned: false });
+    const bAngle = pickObstacleAngle();
+    const bSpeed = pickBlockerSpeed();
+    let baseX, baseY, bw = 14, bh = 64, bAmp = 78;
+    if (bAngle === Math.PI / 2) {
+      // Horizontal sliding hatch directly above hoop
+      baseX = Math.min(hoops[0].x - 38, WORLD_W - 110);
+      baseY = Math.max(CEILING_Y + 32, hoops[0].y - 46);
+      bh = 62;
+      bAmp = 76;
+    } else if (bAngle === Math.PI / 4) {
+      // 45° diagonal sweeper in front-above rim
+      baseX = hoops[0].rimLeftX - 46;
+      baseY = Math.max(CEILING_Y + 74, Math.min(FLOOR_Y - 108, hoops[0].y - 38));
+      bh = 64;
+      bAmp = 74;
+    } else {
+      const z = claimZone(['front', 'mid']);
+      baseX = z.x;
+      baseY = Math.max(CEILING_Y + 96, Math.min(FLOOR_Y - 108, z.y));
+      bh = 64;
+      bAmp = 78;
+    }
+    blockers.push({
+      baseX, baseY,
+      x: baseX, y: baseY,
+      w: bw, h: bh,
+      angle: bAngle,
+      amp: bAmp,
+      speed: bSpeed,
+      phase: 0,
+      stunned: false
+    });
   }
   if (toys.includes('shield')) {
     hoops[0].shielded = true;
@@ -1380,19 +1464,38 @@ export function pickBallSpawn(isSolvableFn = () => true) {
   }
 
   const base = run.roundQueue[0];
-  const minX = WORLD_W * 0.22;
-  const maxX = Math.min(WORLD_W * 0.46, hoops[0].rimLeftX - BALL_R * 4.2);
-  const minY = base === 'heavy' ? WORLD_H * 0.48 : WORLD_H * 0.50;
-  const maxY = Math.min(FLOOR_Y - BALL_R * 2.5, WORLD_H * 0.70);
+  const minX = WORLD_W * 0.14;
+  const maxX = Math.min(WORLD_W * 0.56, hoops[0].rimLeftX - BALL_R * 4.0);
+  const minY = Math.max(CEILING_Y + 70, hoops[0].y - 12);
+  const maxY = Math.min(FLOOR_Y - BALL_R * 2.5, WORLD_H * 0.72);
 
   let sx = minX + Math.random() * Math.max(8, maxX - minX);
   let sy = minY + Math.random() * Math.max(8, maxY - minY);
+  let foundFar = false;
 
-  for (let attempt = 0; attempt < 14; attempt++) {
-    if (isSolvableFn(sx, sy, base)) break;
-    sx = minX + Math.random() * Math.max(8, maxX - minX);
-    sy = minY + Math.random() * Math.max(8, maxY - minY);
+  for (let attempt = 0; attempt < 28; attempt++) {
+    const candX = minX + Math.random() * Math.max(8, maxX - minX);
+    const candY = minY + Math.random() * Math.max(8, maxY - minY);
+    const tooClose = run.lastSpawnX !== null && Math.hypot(candX - run.lastSpawnX, candY - run.lastSpawnY) < 90;
+    if (tooClose) continue;
+    if (!foundFar) {
+      sx = candX;
+      sy = candY;
+      foundFar = true;
+    }
+    if (isSolvableFn(candX, candY, base)) {
+      sx = candX;
+      sy = candY;
+      break;
+    }
   }
+
+  if (run.lastSpawnX !== null && Math.hypot(sx - run.lastSpawnX, sy - run.lastSpawnY) < 90) {
+    sx = run.lastSpawnX < (minX + maxX) * 0.5 ? maxX : minX;
+    sy = run.lastSpawnY < (minY + maxY) * 0.5 ? maxY : minY;
+  }
+  run.lastSpawnX = sx;
+  run.lastSpawnY = sy;
 
   for (let i = 0; i < bumpers.length; i++) {
     const bp = bumpers[i];
@@ -1423,6 +1526,7 @@ export function pickBallSpawn(isSolvableFn = () => true) {
     r,
     angle: 0, omega: 0,
     state: 'READY',
+    wasAboveRim: false,
     touchedRim: false,
     touchedBoard: false,
     touchedFloor: false,
@@ -1959,12 +2063,14 @@ function drawCourtToys(ctx, aimPreview = null) {
   drawRingList(ctx, rings, '#FACC15', hits ? hits.rings : null, run.clock);
   drawRingList(ctx, state.roundSpawnedRings, '#FEF08A', hits ? hits.rings : null, run.clock);
 
-  // Glass Panes (frosted translucent + 2 diagonal flat shine bands + dark steel mounting clips)
+  // Glass Panes (rotated frosted translucent + diagonal shine bands + steel mounting clips)
   for (let i = 0; i < glassPanes.length; i++) {
     const gp = glassPanes[i];
     if (gp.broken) continue;
-    const gx = gp.x - gp.w * 0.5, gy = gp.y - gp.h * 0.5;
+    const gx = -gp.w * 0.5, gy = -gp.h * 0.5;
     ctx.save();
+    ctx.translate(gp.x, gp.y);
+    ctx.rotate(gp.angle || 0);
     ctx.fillStyle = 'rgba(186, 230, 253, 0.26)';
     roundedRectPath(ctx, gx, gy, gp.w, gp.h, 3);
     ctx.fill();
@@ -2074,18 +2180,35 @@ function drawCourtToys(ctx, aimPreview = null) {
     }
   }
 
-  // Blockers (floating barrier drone: dark slate housing, hazard stripes, end-caps, thruster cones)
+  // Blockers (dashed guide rail + rotated floating barrier drone)
   for (let i = 0; i < blockers.length; i++) {
     const bl = blockers[i];
     if (bl.stunned) continue;
-    const bx = bl.x - bl.w * 0.5, by = bl.y - bl.h * 0.5;
+    const angle = bl.angle || 0;
+    const axisX = -Math.sin(angle), axisY = Math.cos(angle);
+    const rbx = bl.baseX !== undefined ? bl.baseX : bl.x;
+    const rby = bl.baseY !== undefined ? bl.baseY : bl.y;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 6]);
+    ctx.beginPath();
+    ctx.moveTo(rbx - bl.amp * axisX, rby - bl.amp * axisY);
+    ctx.lineTo(rbx + bl.amp * axisX, rby + bl.amp * axisY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    const bx = -bl.w * 0.5, by = -bl.h * 0.5;
     const thrustLen = 7 + Math.sin(run.clock * 18 + bl.phase) * 3;
     ctx.save();
-    // 2 pulsing thruster cones underneath
+    ctx.translate(bl.x, bl.y);
+    ctx.rotate(angle);
+    // 2 pulsing thruster cones on trailing edge
     ctx.fillStyle = 'rgba(251, 146, 60, 0.78)';
     ctx.beginPath();
-    ctx.moveTo(bl.x - 5, by + bl.h); ctx.lineTo(bl.x - 3, by + bl.h + thrustLen); ctx.lineTo(bl.x - 1, by + bl.h);
-    ctx.moveTo(bl.x + 1, by + bl.h); ctx.lineTo(bl.x + 3, by + bl.h + thrustLen); ctx.lineTo(bl.x + 5, by + bl.h);
+    ctx.moveTo(-5, by + bl.h); ctx.lineTo(-3, by + bl.h + thrustLen); ctx.lineTo(-1, by + bl.h);
+    ctx.moveTo(1, by + bl.h); ctx.lineTo(3, by + bl.h + thrustLen); ctx.lineTo(5, by + bl.h);
     ctx.closePath(); ctx.fill();
 
     ctx.fillStyle = '#1E293B';

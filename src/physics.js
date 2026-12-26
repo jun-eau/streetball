@@ -50,6 +50,7 @@ function computeRimWidth() {
 }
 
 function updateHoopGeometry(h, dt) {
+  h.prevRy = h.y + h.flexOffset;
   h.rimW = computeRimWidth();
   if (state.run.bossType === 'moving') {
     h.motionTime += dt * 1.45;
@@ -158,7 +159,13 @@ export function isBallSpotSolvable(sx, sy, baseType = (state.run.roundQueue[0] |
   const { hoops, bumpers, blockers, glassPanes } = state.court;
 
   for (let i = 0; i < bumpers.length; i++) {
-    if (!bumpers[i].broken && Math.hypot(sx - bumpers[i].x, sy - bumpers[i].y) < 110) return false;
+    const bp = bumpers[i];
+    if (bp.broken) continue;
+    if (Math.hypot(sx - bp.x, sy - bp.y) < 110) return false;
+    // Overhead launch-cone guardrail: never cage spawn directly below bumpers
+    if (bp.y < sy && sy - bp.y < 120 && bp.x >= sx - 28 && bp.x <= sx + 105 && Math.hypot(bp.x - sx, bp.y - sy) < 125) {
+      return false;
+    }
   }
   for (let i = 0; i < blockers.length; i++) {
     if (!blockers[i].stunned && Math.hypot(sx - blockers[i].x, sy - blockers[i].y) < 110) return false;
@@ -166,7 +173,7 @@ export function isBallSpotSolvable(sx, sy, baseType = (state.run.roundQueue[0] |
   for (let i = 0; i < glassPanes.length; i++) {
     if (!glassPanes[i].broken && Math.hypot(sx - glassPanes[i].x, sy - glassPanes[i].y) < 110) return false;
   }
-  if (baseType === 'ghost') return true;
+  if (baseType === 'ghost' || baseType === 'straight') return true;
 
   const targetHoop = hoops[0];
   if (!targetHoop) return true;
@@ -247,8 +254,56 @@ export function getHoopPosAt(h, tOffset = 0) {
   };
 }
 
+export function collideOBBCircle(bx, by, br, cx, cy, w, h, angle = 0) {
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  const dx = bx - cx, dy = by - cy;
+  const lx = dx * cos + dy * sin;
+  const ly = -dx * sin + dy * cos;
+  const hw = w * 0.5, hh = h * 0.5;
+  const clx = Math.max(-hw, Math.min(hw, lx));
+  const cly = Math.max(-hh, Math.min(hh, ly));
+  const dlx = lx - clx, dly = ly - cly;
+  const d2 = dlx * dlx + dly * dly;
+  if (d2 >= br * br) return null;
+  let lnx, lny, pen;
+  if (d2 < 1e-6) {
+    const penX = hw - Math.abs(lx);
+    const penY = hh - Math.abs(ly);
+    if (penX < penY) {
+      lnx = lx < 0 ? -1 : 1;
+      lny = 0;
+      pen = penX + br;
+    } else {
+      lnx = 0;
+      lny = ly < 0 ? -1 : 1;
+      pen = penY + br;
+    }
+  } else {
+    const d = Math.sqrt(d2);
+    lnx = dlx / d;
+    lny = dly / d;
+    pen = br - d;
+  }
+  return {
+    nx: lnx * cos - lny * sin,
+    ny: lnx * sin + lny * cos,
+    pen
+  };
+}
+
+export function getBlockerPosAt(bl, tOffset = 0) {
+  const angle = bl.angle || 0;
+  const baseX = bl.baseX !== undefined ? bl.baseX : bl.x;
+  const baseY = bl.baseY !== undefined ? bl.baseY : bl.y;
+  const offset = Math.sin(bl.phase + tOffset * bl.speed) * bl.amp;
+  return {
+    x: baseX + offset * (-Math.sin(angle)),
+    y: baseY + offset * Math.cos(angle)
+  };
+}
+
 export function getBlockerYAt(bl, tOffset = 0) {
-  return bl.baseY + Math.sin(bl.phase + tOffset * bl.speed) * bl.amp;
+  return getBlockerPosAt(bl, tOffset).y;
 }
 
 export function getOrbitPosAt(ob, hPos, tOffset = 0) {
@@ -680,9 +735,8 @@ function handleBallScored(ball, hoop, callbacks) {
       mult *= 3;
       tags.push({ text: 'TWIN RIMS x3', color: '#38BDF8' });
     }
-    run.lastTwinScoredIdx = hoop.idx;
-    run.activeTwinIdx = hoop.idx === 0 ? 1 : 0;
-    hoops.forEach(hp => { hp.twinLocked = (hp.idx !== run.activeTwinIdx); });
+    run.twinScoredThisShot = true;
+    run.lastTwinHoopScoredIdx = hoop.idx;
   }
 
   const finalPts = Math.round(base * mult);
@@ -803,10 +857,9 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
     for (let gi = 0; gi < glassPanes.length; gi++) {
       const gp = glassPanes[gi];
       if (isBroken(gp)) continue;
-      const cx = Math.max(gp.x - gp.w * 0.5, Math.min(gp.x + gp.w * 0.5, b.x));
-      const cy = Math.max(gp.y - gp.h * 0.5, Math.min(gp.y + gp.h * 0.5, b.y));
-      const dx = b.x - cx, dy = b.y - cy;
-      if (dx * dx + dy * dy < b.r * b.r) recordPhase(gp, b.x, b.y);
+      if (collideOBBCircle(b.x, b.y, b.r, gp.x, gp.y, gp.w, gp.h, gp.angle || 0)) {
+        recordPhase(gp, b.x, b.y);
+      }
     }
     for (let pi = 0; pi < bumpers.length; pi++) {
       const bp = bumpers[pi];
@@ -826,11 +879,10 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
     for (let li = 0; li < blockers.length; li++) {
       const bl = blockers[li];
       if (isStunned(bl)) continue;
-      const blY = isPreview ? getBlockerYAt(bl, tOffset) : bl.y;
-      const cx = Math.max(bl.x - bl.w * 0.5, Math.min(bl.x + bl.w * 0.5, b.x));
-      const cy = Math.max(blY - bl.h * 0.5, Math.min(blY + bl.h * 0.5, b.y));
-      const dx = b.x - cx, dy = b.y - cy;
-      if (dx * dx + dy * dy < b.r * b.r) recordPhase(bl, b.x, b.y);
+      const blPos = isPreview ? getBlockerPosAt(bl, tOffset) : bl;
+      if (collideOBBCircle(b.x, b.y, b.r, blPos.x, blPos.y, bl.w, bl.h, bl.angle || 0)) {
+        recordPhase(bl, b.x, b.y);
+      }
     }
   }
 
@@ -839,23 +891,19 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
     for (let gi = 0; gi < glassPanes.length; gi++) {
       const gp = glassPanes[gi];
       if (isBroken(gp)) continue;
-      const cx = Math.max(gp.x - gp.w * 0.5, Math.min(gp.x + gp.w * 0.5, b.x));
-      const cy = Math.max(gp.y - gp.h * 0.5, Math.min(gp.y + gp.h * 0.5, b.y));
-      const dx = b.x - cx, dy = b.y - cy;
-      if (dx * dx + dy * dy < b.r * b.r) {
+      const hit = collideOBBCircle(b.x, b.y, b.r, gp.x, gp.y, gp.w, gp.h, gp.angle || 0);
+      if (hit) {
         const passThrough = isGlassBlockerSmasher;
         if (isPreview) {
           simCtx.broken.add(gp);
           if (passThrough) {
             simCtx.contacts.push({ x: b.x, y: b.y, kind: 'smash' });
           } else {
-            const d = Math.sqrt(dx * dx + dy * dy) || 0.001;
-            const nx = dx / d, ny = dy / d;
-            b.x += nx * (b.r - d); b.y += ny * (b.r - d);
-            const vn = b.vx * nx + b.vy * ny;
+            b.x += hit.nx * hit.pen; b.y += hit.ny * hit.pen;
+            const vn = b.vx * hit.nx + b.vy * hit.ny;
             if (vn < 0) {
               const rest = b.base === 'super' ? 0.92 : 0.68;
-              b.vx -= (1 + rest) * vn * nx; b.vy -= (1 + rest) * vn * ny;
+              b.vx -= (1 + rest) * vn * hit.nx; b.vy -= (1 + rest) * vn * hit.ny;
               registerBounce(b);
               simCtx.contacts.push({ x: b.x, y: b.y, kind: 'bounce' });
               simCtx.bouncedThisStep = true;
@@ -870,13 +918,11 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
           spawnParticles(gp.x, gp.y, 6, '#E0F2FE', 80, 260, 0.45, 'shard');
           spawnCallout('SHATTER!', gp.x, gp.y - 26, '#BAE6FD', 0.95, 0, 'pill');
           if (!passThrough) {
-            const d = Math.sqrt(dx * dx + dy * dy) || 0.001;
-            const nx = dx / d, ny = dy / d;
-            b.x += nx * (b.r - d); b.y += ny * (b.r - d);
-            const vn = b.vx * nx + b.vy * ny;
+            b.x += hit.nx * hit.pen; b.y += hit.ny * hit.pen;
+            const vn = b.vx * hit.nx + b.vy * hit.ny;
             if (vn < 0) {
               const rest = b.base === 'super' ? 0.92 : 0.68;
-              b.vx -= (1 + rest) * vn * nx; b.vy -= (1 + rest) * vn * ny;
+              b.vx -= (1 + rest) * vn * hit.nx; b.vy -= (1 + rest) * vn * hit.ny;
               registerBounce(b);
             }
           }
@@ -941,16 +987,13 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
       }
     }
 
-    // 4. Blockers
+    // 4. Blockers (rotated OBB)
     for (let li = 0; li < blockers.length; li++) {
       const bl = blockers[li];
       if (isStunned(bl)) continue;
-      const blY = isPreview ? getBlockerYAt(bl, tOffset) : bl.y;
-      const cx = Math.max(bl.x - bl.w * 0.5, Math.min(bl.x + bl.w * 0.5, b.x));
-      const cy = Math.max(blY - bl.h * 0.5, Math.min(blY + bl.h * 0.5, b.y));
-      const dx = b.x - cx, dy = b.y - cy;
-      const d2 = dx * dx + dy * dy;
-      if (d2 < b.r * b.r) {
+      const blPos = isPreview ? getBlockerPosAt(bl, tOffset) : bl;
+      const hit = collideOBBCircle(b.x, b.y, b.r, blPos.x, blPos.y, bl.w, bl.h, bl.angle || 0);
+      if (hit) {
         if (isGlassBlockerSmasher) {
           if (isPreview) {
             simCtx.broken.add(bl);
@@ -967,13 +1010,11 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
           }
           continue;
         }
-        const d = Math.sqrt(d2) || 0.001;
-        const nx = dx / d, ny = dy / d;
-        b.x += nx * (b.r - d); b.y += ny * (b.r - d);
-        const vn = b.vx * nx + b.vy * ny;
+        b.x += hit.nx * hit.pen; b.y += hit.ny * hit.pen;
+        const vn = b.vx * hit.nx + b.vy * hit.ny;
         if (vn < 0) {
           const rest = b.base === 'super' ? 0.94 : 0.72;
-          b.vx -= (1 + rest) * vn * nx; b.vy -= (1 + rest) * vn * ny;
+          b.vx -= (1 + rest) * vn * hit.nx; b.vy -= (1 + rest) * vn * hit.ny;
           registerBounce(b);
           if (isPreview) {
             simCtx.contacts.push({ x: b.x, y: b.y, kind: 'bounce' });
@@ -1093,17 +1134,32 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
     }
 
     if ((isPreview || b.state === 'FLYING') && !isCapped) {
-      const planeY = ry + 6;
-      if (b.y > prevY && prevY <= planeY && b.y >= planeY) {
-        const t = (planeY - prevY) / (b.y - prevY);
+      if (b.y < ry && Math.abs(b.x - hx) <= h.rimW * 0.78) {
+        b.wasAboveRim = true;
+      }
+      const prevRy = isPreview ? getHoopPosAt(h, Math.max(0, tOffset - dt)).y : (h.prevRy ?? ry);
+      const prevRel = prevY - (prevRy + 6);
+      const currRel = b.y - (ry + 6);
+      const gsLvl = getPlaystyleLevel('gravity_slam');
+      const slamBonus = b.slamUsed ? (gsLvl >= 2 ? 6 : 3) : 0;
+      const extraHalfW = softStacks * 2 + slamBonus;
+
+      if (currRel > prevRel && prevRel <= 0 && currRel >= 0) {
+        const t = -prevRel / (currRel - prevRel);
         const crossX = prevX + (b.x - prevX) * t;
-        const gsLvl = getPlaystyleLevel('gravity_slam');
-        const slamBonus = b.slamUsed ? (gsLvl >= 2 ? 6 : 3) : 0;
-        const extraHalfW = softStacks * 2 + slamBonus;
         if (Math.abs(crossX - hx) <= h.rimW * 0.5 + extraHalfW) {
           if (isPreview) simCtx.scored = true;
           else handleBallScored(b, h, callbacks);
         }
+      } else if (
+        b.wasAboveRim &&
+        b.vy > 0 &&
+        b.y >= ry + 2 &&
+        b.y <= ry + 28 &&
+        Math.abs(b.x - hx) <= h.rimW * 0.5 + extraHalfW
+      ) {
+        if (isPreview) simCtx.scored = true;
+        else handleBallScored(b, h, callbacks);
       }
     }
   }
@@ -1226,7 +1282,12 @@ export function stepPhysics(dt, callbacks = {}) {
   for (let i = 0; i < orbitBumpers.length; i++) orbitBumpers[i].angle += dt * 1.9;
   for (let i = 0; i < blockers.length; i++) {
     const bl = blockers[i];
-    if (!bl.stunned) { bl.phase += dt * bl.speed; bl.y = bl.baseY + Math.sin(bl.phase) * bl.amp; }
+    if (!bl.stunned) {
+      bl.phase += dt * bl.speed;
+      const p = getBlockerPosAt(bl, 0);
+      bl.x = p.x;
+      bl.y = p.y;
+    }
   }
   for (let i = 0; i < rings.length; i++) rings[i].phase += dt * 2.5;
   for (let i = 0; i < roundSpawnedRings.length; i++) roundSpawnedRings[i].phase += dt * 2.8;
@@ -1315,6 +1376,7 @@ export function stepPhysics(dt, callbacks = {}) {
           vy: b.vy + vyAdd,
           hasSplit: true,
           bounceCd: 0,
+          wasAboveRim: !!b.wasAboveRim,
           hasApex: !!b.hasApex,
           apexX: b.apexX,
           apexY: b.apexY,
@@ -1365,6 +1427,12 @@ export function stepPhysics(dt, callbacks = {}) {
   run.cameraZoom += (targetZoom - run.cameraZoom) * Math.min(1, dt * 10);
 
   if (run.phase === 'PLAYING' && !state.readyBall && activeBalls.length > 0 && !anyActiveFlying && state.nextShotTimer <= 0) {
+    if (run.bossType === 'twins' && run.twinScoredThisShot) {
+      run.lastTwinScoredIdx = run.lastTwinHoopScoredIdx;
+      run.activeTwinIdx = run.lastTwinHoopScoredIdx === 0 ? 1 : 0;
+      hoops.forEach(hp => { hp.twinLocked = (hp.idx !== run.activeTwinIdx); });
+      run.twinScoredThisShot = false;
+    }
     if (run.roundScore >= run.targetScore) {
       state.nextShotTimer = 0.55;
     } else if (run.shotScoredCount > 0) {
@@ -1446,6 +1514,7 @@ export function computeAimPreview(origin, vx, vy, ballSpec) {
     floorBounces: 0,
     bounces: 0,
     bounceCd: 0,
+    wasAboveRim: false,
     magnetLocked: false,
     dropTriggered: false,
     portalCd: 0, boostCd: 0,
@@ -1607,6 +1676,8 @@ export function launchBall(pullX, pullY, pullDist = Math.hypot(pullX, pullY)) {
   run.shotIndexInRound++;
   run.shotScoredCount = 0;
   run.shotRefunded = false;
+  run.twinScoredThisShot = false;
+  run.lastTwinHoopScoredIdx = -1;
   run.currentShotScore = 0;
   run.hasShotOnce = true;
   run.activePills = [];

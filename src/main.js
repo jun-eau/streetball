@@ -210,6 +210,10 @@ function startNewRun() {
   run.streak = 0;
   run.shotRefunded = false;
   run.roundRefunds = 0;
+  run.twinScoredThisShot = false;
+  run.lastTwinHoopScoredIdx = -1;
+  run.lastSpawnX = null;
+  run.lastSpawnY = null;
   run.phase = 'PLAYING';
   run.overtime = false;
   run.seenToys.clear();
