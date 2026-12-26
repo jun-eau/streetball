@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0B1021" />
+      <stop offset="52%" stop-color="#1D1B42" />
+      <stop offset="82%" stop-color="#8F3438" />
+      <stop offset="100%" stop-color="#E06A35" />
+    </linearGradient>
+    <radialGradient id="ballGrad" cx="38%" cy="32%" r="68%">
+      <stop offset="0%" stop-color="#FDBA74" />
+      <stop offset="38%" stop-color="#F97316" />
+      <stop offset="82%" stop-color="#C2410C" />
+      <stop offset="100%" stop-color="#7C2D12" />
+    </radialGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#F97316" stop-opacity="0.38" />
+      <stop offset="100%" stop-color="#F97316" stop-opacity="0" />
+    </radialGradient>
+    <clipPath id="ballClip">
+      <circle cx="256" cy="256" r="142" />
+    </clipPath>
+  </defs>
+
+  
+  <rect width="512" height="512" fill="url(#sky)" />
+
+  
+  <path d="M0 442 H48 V408 H92 V430 H140 V394 H196 V426 H316 V398 H368 V424 H424 V404 H468 V434 H512 V512 H0 Z" fill="#0B1021" opacity="0.55" />
+
+  
+  <circle cx="256" cy="256" r="186" fill="url(#glow)" />
+
+  
+  <path d="M378 106 L387 125 L406 134 L387 143 L378 162 L369 143 L350 134 L369 125 Z" fill="#FACC15" />
+  <circle cx="136" cy="144" r="5" fill="#FDE68A" opacity="0.75" />
+  <circle cx="158" cy="124" r="3" fill="#FDE68A" opacity="0.5" />
+
+  
+  <circle cx="256" cy="256" r="142" fill="url(#ballGrad)" />
+
+  
+  <g clip-path="url(#ballClip)" fill="none" stroke="#180D0B" stroke-width="11" stroke-linecap="round">
+    <path d="M114 274 Q256 232 398 258" />
+    <path d="M236 112 Q266 256 276 400" />
+    <path d="M142 152 Q216 256 164 374" />
+    <path d="M366 142 Q302 252 356 368" />
+  </g>
+
+  
+  <circle cx="256" cy="256" r="142" fill="none" stroke="#FED7AA" stroke-opacity="0.35" stroke-width="4" />
+</svg>
