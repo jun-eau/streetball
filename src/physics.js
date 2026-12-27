@@ -610,7 +610,7 @@ function handleBallScored(ball, hoop, callbacks) {
 
   const isBankShot = ball.touchedBoard;
   const isGlassBank = bspLvl > 0 && isBankShot;
-  const isSwish = (!ball.touchedRim && !ball.touchedBoard) || isGlassBank || (gsLvl >= 2 && ball.slamUsed);
+  const isSwish = (!ball.touchedRim && !ball.touchedBoard) || isGlassBank || (gsLvl >= 2 && ball.slamUsed) || !!ball.horseshoeScored;
   const isRainmaker = rmLvl > 0 && ball.peakY <= RAINMAKER_Y;
   const isBank = isBankShot && !isGlassBank;
   const isPureSwish = isSwish && ball.bounces === 0 && !ball.hasSplit && ball.base !== 'split';
@@ -698,7 +698,8 @@ function handleBallScored(ball, hoop, callbacks) {
     tags.push({ text: `RING MASTER +${rmBase}`, color: '#FACC15' });
   }
   if (ball.horseshoeScored) {
-    tags.push({ text: 'HORSESHOE!', color: '#FB7185' });
+    base += 6;
+    tags.push({ text: 'RINGER +6', color: '#FDE047' });
   }
 
   let mult = 1;
@@ -779,6 +780,10 @@ function handleBallScored(ball, hoop, callbacks) {
     const stMult = isRailgun ? 2.0 : 1.5;
     mult *= stMult;
     tags.push({ text: isRailgun ? 'RAILGUN x2' : 'STRAIGHT x1.5', color: '#A3E635' });
+  }
+  if (ball.horseshoeScored) {
+    mult *= 2;
+    tags.push({ text: 'HORSESHOE x2', color: '#FB7185' });
   }
   if (ball.ringMultHit > 1) {
     mult *= ball.ringMultHit;
@@ -1165,10 +1170,17 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
     if ((hitRimL || hitRimR) && !isCapped && b.base === 'boomerang' && isSuperBall('boomerang') && (isPreview || b.state === 'FLYING')) {
       if (isPreview) {
         simCtx.scored = true;
+        simCtx.contacts.push({ x: b.x, y: b.y, kind: 'bounce' });
       } else {
         b.touchedRim = true;
         b.horseshoeScored = true;
         handleBallScored(b, h, callbacks);
+        b.vx = 0;
+        b.vy = 0;
+        b.omega = 0;
+        b.state = 'DONE';
+        spawnParticles(b.x, b.y, 18, '#FDE047', 60, 200, 0.45, 'spark');
+        break;
       }
     }
 
@@ -1662,9 +1674,10 @@ export function computeAimPreview(origin, vx, vy, ballSpec) {
   };
   const simDt = FIXED_DT;
   const isStraight = baseId === 'straight';
+  const isBoomerang = baseId === 'boomerang';
   const isLong = hasPerk('long_sight');
-  const isShort = hasRiskDownside('short_aim');
-  const maxSteps = isStraight ? (isLong ? 360 : 110) : (isLong ? 480 : 360);
+  const isShort = isBoomerang ? false : hasRiskDownside('short_aim');
+  const maxSteps = isBoomerang ? 960 : (isStraight ? (isLong ? 360 : 110) : (isLong ? 480 : 360));
   const pastApexLimit = isLong ? 140 : 0;
   let apex = null, apexStep = -1, pastApexSteps = 0;
   let downwardBounceTail = -1;
@@ -1743,7 +1756,9 @@ export function computeAimPreview(origin, vx, vy, ballSpec) {
 
     if (ended) break;
 
-    if (isStraight) {
+    if (isBoomerang) {
+      // Unlimited sight line: trace entire post-apex curve until scored/stopped/OOB or maxSteps
+    } else if (isStraight) {
       if (!isLong && !isShort) {
         if (simCtx.bouncedThisStep && straightBounceTail < 0) {
           straightBounceTail = 48;

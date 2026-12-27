@@ -2518,15 +2518,15 @@ function drawHoopsFront(ctx) {
 
 function getRibbonColor(b, isOnFireRun) {
   if (b.base === 'drop' && b.dropTriggered && isSuperBall('drop')) return '#F97316';
+  if (b.base === 'boomerang') return isSuperBall('boomerang') ? '#FACC15' : '#FB7185';
+  if (b.base === 'straight') return isSuperBall('straight') ? '#A3E635' : '#F8FAFC';
+  if (b.base === 'ring') return isSuperBall('ring') ? '#FACC15' : '#E879F9';
+  if (b.base === 'magnet') return '#EF4444';
   if (isOnFireRun) return '#FB923C';
   if (b.base === 'super') return '#E879F9';
   if (b.base === 'dart') return '#22D3EE';
   if (b.base === 'split') return '#38BDF8';
-  if (b.base === 'magnet') return '#FDE047';
-  if (b.base === 'drop') return '#0EA5E9';
-  if (b.base === 'straight') return '#A3E635';
-  if (b.base === 'boomerang') return '#FB7185';
-  if (b.base === 'ring') return '#FACC15';
+  if (b.base === 'drop') return '#1D4ED8';
   if (b.base === 'ghost' || b.tempGhost) return '#C4B5FD';
   return '#F97316';
 }
@@ -2581,20 +2581,12 @@ function drawSingleBall(ctx, b) {
   const isOnFireRun = isOnFire();
   const isSuper = isSuperBall(b.base);
   const r = b.r;
+  const isFlying = b.state === 'FLYING' || b.state === 'SCORED';
 
   drawRibbonTrail(ctx, b, getRibbonColor(b, isOnFireRun));
 
   ctx.save();
   ctx.translate(b.x, b.y);
-
-  // Subtle trailing spectral wisps for Ghost Ball
-  if (b.base === 'ghost' && (b.state === 'FLYING' || b.state === 'READY')) {
-    const w = 1 + Math.sin(run.clock * 7) * 0.08;
-    ctx.strokeStyle = 'rgba(221, 214, 254, 0.34)';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath(); ctx.arc(-4, 2, r * 0.92 * w, Math.PI * 0.5, Math.PI * 1.6); ctx.stroke();
-    ctx.beginPath(); ctx.arc(-8, 4, r * 0.7 * w, Math.PI * 0.6, Math.PI * 1.5); ctx.stroke();
-  }
 
   // Visual tell: Pure Sniper golden crosshair ring on non-split balls
   if (hasPlaystyle('pure_sniper') && !b.hasSplit && b.base !== 'split' && (b.state === 'READY' || b.state === 'FLYING')) {
@@ -2618,61 +2610,362 @@ function drawSingleBall(ctx, b) {
     ctx.beginPath(); ctx.moveTo(-6, cy - 3); ctx.lineTo(0, cy + 3); ctx.lineTo(6, cy - 3); ctx.stroke();
   }
 
-  // Distinct Geometric Overlays for Split / Magnet / Meteor Drop
-  if (b.base === 'magnet') {
+  // === 1. Non-Circular Break-Out Silhouettes ===
+
+  // Boomerang (spinning L-shaped painted boomerang) / Horseshoe (spinning metallic-gold U)
+  if (b.base === 'boomerang') {
+    const spin = isFlying ? b.angle : (run.clock * 1.6);
     ctx.save();
-    ctx.rotate(run.clock * (b.magnetLocked ? 4.2 : 2.2));
-    ctx.strokeStyle = b.magnetLocked ? '#FEF08A' : '#FDE047';
-    ctx.lineWidth = b.magnetLocked ? 3.2 : 2.2;
-    ctx.setLineDash([5, 4]);
-    ctx.beginPath(); ctx.arc(0, 0, r + (b.magnetLocked ? 5 : 4), 0.25, Math.PI - 0.25); ctx.stroke();
-    ctx.beginPath(); ctx.arc(0, 0, r + (b.magnetLocked ? 5 : 4), Math.PI + 0.25, Math.PI * 2 - 0.25); ctx.stroke();
-    ctx.restore();
-  }
-  if (b.base === 'split') {
-    const a = run.clock * 4;
-    ctx.fillStyle = '#38BDF8';
-    const cnt = isSuper ? 3 : 2;
-    for (let k = 0; k < cnt; k++) {
-      const ang = a + (k / cnt) * Math.PI * 2;
+    ctx.rotate(spin);
+    if (isSuper) {
+      // Metallic-gold U-shaped horseshoe with nail holes
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#78350F';
+      ctx.lineWidth = 11.5;
+      ctx.beginPath();
+      ctx.arc(0, 1, r * 0.66, Math.PI * 0.78, Math.PI * 0.22, false);
+      ctx.stroke();
+      ctx.strokeStyle = '#B45309';
+      ctx.lineWidth = 9.0;
+      ctx.beginPath();
+      ctx.arc(0, 1, r * 0.66, Math.PI * 0.78, Math.PI * 0.22, false);
+      ctx.stroke();
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 6.5;
+      ctx.beginPath();
+      ctx.arc(0, 0.2, r * 0.66, Math.PI * 0.80, Math.PI * 0.20, false);
+      ctx.stroke();
+      // Specular highlight arc
+      ctx.strokeStyle = '#FEF9C3';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, -1, r * 0.66, Math.PI * 1.08, Math.PI * 1.68, false);
+      ctx.stroke();
+      // 4 dark nail holes
+      ctx.fillStyle = '#451A03';
+      const nails = [Math.PI * 0.96, Math.PI * 1.28, Math.PI * 1.72, Math.PI * 2.04];
+      for (let i = 0; i < nails.length; i++) {
+        ctx.beginPath();
+        ctx.arc(Math.cos(nails[i]) * r * 0.66, 0.6 + Math.sin(nails[i]) * r * 0.66, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      // L-shaped coral/wood boomerang with yellow & white wingtips
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.88, -r * 0.62);
+      ctx.quadraticCurveTo(r * 0.78, -r * 0.08, -r * 0.72, r * 0.78);
+      ctx.lineTo(-r * 0.36, r * 0.64);
+      ctx.quadraticCurveTo(r * 0.20, -r * 0.02, -r * 0.44, -r * 0.48);
+      ctx.closePath();
+      ctx.fillStyle = '#FB7185';
+      ctx.fill();
+      ctx.strokeStyle = '#881337';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      // Shaded lower arm bevel
       ctx.save();
-      ctx.translate(Math.cos(ang) * (r + 5.5), Math.sin(ang) * (r + 5.5));
-      ctx.rotate(Math.PI * 0.25);
-      ctx.fillRect(-2.6, -2.6, 5.2, 5.2);
+      ctx.clip();
+      ctx.fillStyle = '#E11D48';
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.95, 0);
+      ctx.lineTo(r * 0.95, r * 0.15);
+      ctx.lineTo(r * 0.95, r);
+      ctx.lineTo(-r * 0.95, r);
+      ctx.closePath();
+      ctx.fill();
+      // Crisp striped wingtips (#FEF08A & #FFFFFF)
+      ctx.fillStyle = '#FEF08A';
+      ctx.fillRect(-r * 0.95, -r * 0.66, r * 0.56, r * 0.24);
+      ctx.fillRect(-r * 0.82, r * 0.52, r * 0.58, r * 0.24);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(-r * 0.95, -r * 0.48, r * 0.52, r * 0.11);
+      ctx.fillRect(-r * 0.78, r * 0.42, r * 0.56, r * 0.11);
       ctx.restore();
     }
-  }
-  if (b.base === 'drop' && b.dropTriggered && isSuper) {
-    ctx.strokeStyle = '#F97316';
-    ctx.lineWidth = 2.6;
-    ctx.beginPath(); ctx.arc(0, 0, r + 4.5, 0, Math.PI * 2); ctx.stroke();
-    ctx.strokeStyle = 'rgba(239, 68, 68, 0.72)';
-    ctx.lineWidth = 2.0;
-    ctx.beginPath(); ctx.arc(0, 0, r + 7.5, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+    ctx.restore();
+    return;
   }
 
-  // Subtle crisp golden outer halo ring for any SUPER evolution
+  // Ghost Ball (wavy-tailed cartoon ghost; Phantom adds spectral flame + tiny golden crown)
+  if (b.base === 'ghost' || b.tempGhost) {
+    const faceAng = (isFlying && Math.hypot(b.vx, b.vy) > 40) ? Math.atan2(b.vy, b.vx) : 0;
+    const tailAng = (isFlying && Math.hypot(b.vx, b.vy) > 40) ? faceAng + Math.PI : Math.PI * 0.5;
+    const wave = Math.sin(run.clock * 11) * 2.2;
+    ctx.save();
+    ctx.globalAlpha = isSuper ? 0.88 : 0.85;
+    ctx.save();
+    ctx.rotate(tailAng - Math.PI * 0.5);
+    // Spectral flame tail for Phantom Super
+    if (isSuper) {
+      ctx.fillStyle = 'rgba(34, 211, 238, 0.42)';
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.82, r * 0.1);
+      ctx.quadraticCurveTo(-r * 0.45 + wave, r * 1.38, 0, r * 1.15 - wave * 0.6);
+      ctx.quadraticCurveTo(r * 0.45 + wave, r * 1.42, r * 0.82, r * 0.1);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // Classic wavy ghost sheet silhouette
+    ctx.fillStyle = isSuper ? 'rgba(139, 92, 246, 0.90)' : 'rgba(167, 139, 250, 0.85)';
+    ctx.strokeStyle = isSuper ? '#67E8F9' : '#EDE9FE';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(0, -r * 0.10, r * 0.86, Math.PI, 0, false);
+    ctx.lineTo(r * 0.86, r * 0.62);
+    ctx.quadraticCurveTo(r * 0.64, r * 0.98 + wave * 0.4, r * 0.42, r * 0.62);
+    ctx.quadraticCurveTo(r * 0.20, r * 0.96 - wave * 0.4, 0, r * 0.64);
+    ctx.quadraticCurveTo(-r * 0.22, r * 0.98 + wave * 0.4, -r * 0.44, r * 0.62);
+    ctx.quadraticCurveTo(-r * 0.66, r * 0.96 - wave * 0.4, -r * 0.86, r * 0.62);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    // Cute soft highlight on head
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
+    ctx.beginPath(); ctx.arc(-r * 0.3, -r * 0.36, r * 0.28, 0, Math.PI * 2); ctx.fill();
+    // Eyes looking toward flight direction
+    const ex = Math.cos(faceAng) * 3.0;
+    const ey = Math.sin(faceAng) * 2.2 - r * 0.14;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.ellipse(ex - 4.2, ey, 3.0, 3.6, 0, 0, Math.PI * 2);
+    ctx.ellipse(ex + 4.2, ey, 3.0, 3.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = isSuper ? '#0E7490' : '#1E1B4B';
+    ctx.beginPath();
+    ctx.arc(ex - 3.6 + Math.cos(faceAng) * 1.1, ey + Math.sin(faceAng) * 0.8, 1.55, 0, Math.PI * 2);
+    ctx.arc(ex + 4.8 + Math.cos(faceAng) * 1.1, ey + Math.sin(faceAng) * 0.8, 1.55, 0, Math.PI * 2);
+    ctx.fill();
+    // Tiny floating golden crown for Phantom Super
+    if (isSuper) {
+      const bob = Math.sin(run.clock * 7) * 1.5;
+      ctx.fillStyle = '#FACC15';
+      ctx.strokeStyle = '#92400E';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-6, -r * 0.92 + bob);
+      ctx.lineTo(-7, -r * 1.32 + bob);
+      ctx.lineTo(-2.5, -r * 1.08 + bob);
+      ctx.lineTo(0, -r * 1.40 + bob);
+      ctx.lineTo(2.5, -r * 1.08 + bob);
+      ctx.lineTo(7, -r * 1.32 + bob);
+      ctx.lineTo(6, -r * 0.92 + bob);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
+
+  // Dart Ball (sleek feathered dart) / Laser Dart (glowing cyan plasma needle)
+  if (b.base === 'dart') {
+    const ang = (isFlying && Math.hypot(b.vx, b.vy) > 40) ? Math.atan2(b.vy, b.vx) : -0.35;
+    ctx.save();
+    ctx.rotate(ang);
+    if (isSuper) {
+      // Glowing cyan plasma needle with white laser core
+      ctx.fillStyle = 'rgba(34, 211, 238, 0.30)';
+      ctx.beginPath();
+      ctx.moveTo(r * 1.45, 0);
+      ctx.lineTo(-r * 0.95, -r * 0.62);
+      ctx.lineTo(-r * 0.72, 0);
+      ctx.lineTo(-r * 0.95, r * 0.62);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#22D3EE';
+      ctx.strokeStyle = '#0E7490';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(r * 1.35, 0);
+      ctx.lineTo(r * 0.15, -r * 0.34);
+      ctx.lineTo(-r * 1.12, -r * 0.56);
+      ctx.lineTo(-r * 0.80, -r * 0.14);
+      ctx.lineTo(-r * 1.18, 0);
+      ctx.lineTo(-r * 0.80, r * 0.14);
+      ctx.lineTo(-r * 1.12, r * 0.56);
+      ctx.lineTo(r * 0.15, r * 0.34);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // White laser core
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.78, 0);
+      ctx.lineTo(r * 1.05, 0);
+      ctx.stroke();
+    } else {
+      // Tail fins
+      ctx.fillStyle = '#0284C7';
+      ctx.strokeStyle = '#082F49';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.25, -r * 0.20);
+      ctx.lineTo(-r * 1.15, -r * 0.78);
+      ctx.lineTo(-r * 0.85, -r * 0.16);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.25, r * 0.20);
+      ctx.lineTo(-r * 1.15, r * 0.78);
+      ctx.lineTo(-r * 0.85, r * 0.16);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      // Fuselage body
+      ctx.fillStyle = '#22D3EE';
+      ctx.strokeStyle = '#0E7490';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(r * 1.25, 0);
+      ctx.lineTo(r * 0.20, -r * 0.38);
+      ctx.lineTo(-r * 0.92, -r * 0.22);
+      ctx.lineTo(-r * 0.92, r * 0.22);
+      ctx.lineTo(r * 0.20, r * 0.38);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      // White fuselage stripe
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(-r * 0.65, -r * 0.10, r * 1.15, r * 0.20);
+    }
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
+
+  // Split Ball (2 clustered sky-blue mini-orbs, or 3 in triangle for Triple Split, inside bubble membrane)
+  if (b.base === 'split' && !b.hasSplit) {
+    // Outer translucent bubble membrane
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+    ctx.beginPath(); ctx.arc(0, 0, r + 1.5, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = isSuper ? '#FDE047' : 'rgba(186, 230, 253, 0.82)';
+    ctx.lineWidth = isSuper ? 2.0 : 1.7;
+    ctx.beginPath(); ctx.arc(0, 0, r + 1.5, 0, Math.PI * 2); ctx.stroke();
+    // Tiny mini-orbs rotating gently inside
+    const rot = run.clock * 1.4;
+    const offsets = isSuper
+      ? [
+          { x: Math.cos(rot) * 6.2, y: Math.sin(rot) * 6.2 },
+          { x: Math.cos(rot + Math.PI * 2 / 3) * 6.2, y: Math.sin(rot + Math.PI * 2 / 3) * 6.2 },
+          { x: Math.cos(rot + Math.PI * 4 / 3) * 6.2, y: Math.sin(rot + Math.PI * 4 / 3) * 6.2 }
+        ]
+      : [
+          { x: Math.cos(rot) * 5.8, y: Math.sin(rot) * 5.8 },
+          { x: -Math.cos(rot) * 5.8, y: -Math.sin(rot) * 5.8 }
+        ];
+    const mr = isSuper ? 6.6 : 7.4;
+    for (let i = 0; i < offsets.length; i++) {
+      const o = offsets[i];
+      ctx.fillStyle = '#38BDF8';
+      ctx.strokeStyle = '#0369A1';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(o.x, o.y, mr, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.65)';
+      ctx.beginPath(); ctx.arc(o.x - mr * 0.3, o.y - mr * 0.3, mr * 0.34, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
+
+  // === 2. Back-Layer Accents Behind Circular Orbs ===
+
+  // Drop Ball steel top loop & Meteor reentry fireball cone
+  if (b.base === 'drop') {
+    if (b.dropTriggered && isSuper) {
+      // Jagged blazing orange-gold reentry fireball cone pointing straight down
+      const f = Math.sin(run.clock * 28) * 3;
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.68)';
+      ctx.beginPath();
+      ctx.moveTo(-r - 7, 2);
+      ctx.lineTo(-r - 3, -r - 12 - f);
+      ctx.lineTo(-r * 0.45, -r - 5);
+      ctx.lineTo(0, -r - 22 + f);
+      ctx.lineTo(r * 0.45, -r - 5);
+      ctx.lineTo(r + 3, -r - 12 + f);
+      ctx.lineTo(r + 7, 2);
+      ctx.lineTo(0, r + 14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#FB923C';
+      ctx.beginPath();
+      ctx.moveTo(-r - 3, 2);
+      ctx.lineTo(-r * 0.6, -r - 7);
+      ctx.lineTo(0, -r - 14 - f * 0.5);
+      ctx.lineTo(r * 0.6, -r - 7);
+      ctx.lineTo(r + 3, 2);
+      ctx.lineTo(0, r + 9);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // Small steel top loop (plumb-bob anchor weight)
+    ctx.strokeStyle = '#94A3B8';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath(); ctx.arc(0, -r - 1.5, 4.4, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = 1.0;
+    ctx.beginPath(); ctx.arc(0, -r - 1.5, 5.8, 0, Math.PI * 2); ctx.stroke();
+  }
+
+  // Ring Ball: Saturn ring BACK half behind orb
+  if (b.base === 'ring') {
+    ctx.save();
+    ctx.rotate(-0.34);
+    if (isSuper) {
+      ctx.strokeStyle = '#B45309'; ctx.lineWidth = 5.0;
+      ctx.beginPath(); ctx.ellipse(0, 0, r * 1.56, r * 0.44, 0, Math.PI, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = '#FEF08A'; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.ellipse(0, 0, r * 1.32, r * 0.34, 0, Math.PI, Math.PI * 2); ctx.stroke();
+    } else {
+      ctx.strokeStyle = '#E879F9'; ctx.lineWidth = 4.2;
+      ctx.beginPath(); ctx.ellipse(0, 0, r * 1.48, r * 0.40, 0, Math.PI, Math.PI * 2); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Magnet Ball pulsing dashed field arcs
+  if (b.base === 'magnet') {
+    ctx.save();
+    ctx.rotate(run.clock * (b.magnetLocked ? 4.4 : 2.0));
+    ctx.strokeStyle = b.magnetLocked ? '#FEF08A' : 'rgba(254, 240, 138, 0.72)';
+    ctx.lineWidth = b.magnetLocked ? 3.0 : 2.0;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath(); ctx.arc(0, 0, r + (b.magnetLocked ? 5.5 : 4), 0.25, Math.PI - 0.25); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, r + (b.magnetLocked ? 5.5 : 4), Math.PI + 0.25, Math.PI * 2 - 0.25); ctx.stroke();
+    ctx.restore();
+  }
+
+  // Electric iridescent shimmer ring for Turbo Superball
+  if (b.base === 'super' && isSuper) {
+    ctx.strokeStyle = '#22D3EE';
+    ctx.lineWidth = 2.0;
+    ctx.setLineDash([6, 4]);
+    ctx.lineDashOffset = -run.clock * 36;
+    ctx.beginPath(); ctx.arc(0, 0, r + 4.8, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Subtle crisp golden outer halo ring for SUPER circular evolutions
   if (isSuper) {
     ctx.strokeStyle = '#FDE047';
     ctx.lineWidth = 1.8;
     ctx.beginPath(); ctx.arc(0, 0, r + 2.6, 0, Math.PI * 2); ctx.stroke();
   }
 
-  // Ball Alpha (Ghost / tempGhost)
-  if (b.base === 'ghost' || b.tempGhost) ctx.globalAlpha = 0.72;
-
-  // Cel-Shaded Base Ball Body (9 distinct flat-2D identities)
+  // === 3. Cel-Shaded Circular Orb Body ===
   ctx.save();
   ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.clip();
 
   if (b.base === 'heavy') {
     ctx.fillStyle = '#475569'; ctx.fillRect(-r, -r, r * 2, r * 2);
-    ctx.fillStyle = '#334155';
-    ctx.beginPath(); ctx.arc(r * 0.35, r * 0.35, r * 1.1, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#1E293B';
+    ctx.beginPath(); ctx.arc(r * 0.36, r * 0.38, r * 1.1, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#64748B';
     ctx.beginPath(); ctx.arc(-r * 0.28, -r * 0.28, r * 0.85, 0, Math.PI * 2); ctx.fill();
-    // Diagonal metallic highlight band
-    ctx.fillStyle = 'rgba(226, 232, 240, 0.35)';
+    // Diagonal metallic sheen
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.30)';
     ctx.beginPath();
     ctx.moveTo(-r, -r * 0.2); ctx.lineTo(-r * 0.2, -r);
     ctx.lineTo(r * 0.2, -r); ctx.lineTo(-r, r * 0.2);
@@ -2683,55 +2976,60 @@ function drawSingleBall(ctx, b) {
     ctx.beginPath(); ctx.arc(r * 0.42, r * 0.42, r * 1.05, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#E879F9';
     ctx.beginPath(); ctx.arc(-r * 0.3, -r * 0.3, r * 0.78, 0, Math.PI * 2); ctx.fill();
-  } else if (b.base === 'ghost' || b.tempGhost) {
-    ctx.fillStyle = 'rgba(167, 139, 250, 0.82)'; ctx.fillRect(-r, -r, r * 2, r * 2);
-    ctx.fillStyle = '#EDE9FE';
-    ctx.beginPath(); ctx.arc(-r * 0.14, -r * 0.16, r * 0.46, 0, Math.PI * 2); ctx.fill();
   } else if (b.base === 'ring') {
-    ctx.fillStyle = '#FACC15'; ctx.fillRect(-r, -r, r * 2, r * 2);
-    ctx.fillStyle = '#CA8A04';
-    ctx.beginPath(); ctx.arc(r * 0.42, r * 0.42, r * 1.05, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#FDE047';
-    ctx.beginPath(); ctx.arc(-r * 0.3, -r * 0.3, r * 0.78, 0, Math.PI * 2); ctx.fill();
-  } else if (b.base === 'dart') {
-    ctx.fillStyle = '#06B6D4'; ctx.fillRect(-r, -r, r * 2, r * 2);
-    ctx.fillStyle = '#0E7490';
-    ctx.beginPath(); ctx.arc(r * 0.42, r * 0.42, r * 1.05, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(207, 250, 254, 0.45)';
-    ctx.beginPath(); ctx.arc(-r * 0.34, -r * 0.34, r * 0.65, 0, Math.PI * 2); ctx.fill();
+    if (isSuper) {
+      ctx.fillStyle = '#FACC15'; ctx.fillRect(-r, -r, r * 2, r * 2);
+      ctx.fillStyle = '#B45309';
+      ctx.beginPath(); ctx.arc(r * 0.42, r * 0.42, r * 1.05, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#FEF08A';
+      ctx.beginPath(); ctx.arc(-r * 0.3, -r * 0.3, r * 0.72, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillStyle = '#E879F9'; ctx.fillRect(-r, -r, r * 2, r * 2);
+      ctx.fillStyle = '#A21CAF';
+      ctx.beginPath(); ctx.arc(r * 0.42, r * 0.42, r * 1.05, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#F5D0FE';
+      ctx.beginPath(); ctx.arc(-r * 0.3, -r * 0.3, r * 0.72, 0, Math.PI * 2); ctx.fill();
+    }
   } else if (b.base === 'split') {
+    // Post-split single crisp mini-orb
     ctx.fillStyle = '#38BDF8'; ctx.fillRect(-r, -r, r * 2, r * 2);
     ctx.fillStyle = '#0284C7';
     ctx.beginPath(); ctx.arc(r * 0.42, r * 0.42, r * 1.05, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(224, 242, 254, 0.42)';
-    ctx.beginPath(); ctx.arc(-r * 0.32, -r * 0.34, r * 0.68, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.55)';
+    ctx.beginPath(); ctx.arc(-r * 0.32, -r * 0.34, r * 0.52, 0, Math.PI * 2); ctx.fill();
   } else if (b.base === 'magnet') {
-    ctx.fillStyle = '#FACC15'; ctx.fillRect(-r, -r, r * 2, r * 2);
-    ctx.fillStyle = '#B45309';
-    ctx.beginPath(); ctx.arc(r * 0.42, r * 0.42, r * 1.05, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(254, 249, 195, 0.48)';
-    ctx.beginPath(); ctx.arc(-r * 0.32, -r * 0.32, r * 0.68, 0, Math.PI * 2); ctx.fill();
+    // Classic Red/Blue dipole orb
+    ctx.fillStyle = '#EF4444'; ctx.fillRect(-r, -r, r, r * 2);
+    ctx.fillStyle = '#38BDF8'; ctx.fillRect(0, -r, r, r * 2);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+    ctx.beginPath(); ctx.arc(r * 0.42, r * 0.44, r * 1.02, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
+    ctx.beginPath(); ctx.arc(-r * 0.38, -r * 0.36, r * 0.36, 0, Math.PI * 2); ctx.fill();
   } else if (b.base === 'drop') {
-    ctx.fillStyle = (b.dropTriggered && isSuper) ? '#EA580C' : '#0EA5E9';
-    ctx.fillRect(-r, -r, r * 2, r * 2);
-    ctx.fillStyle = (b.dropTriggered && isSuper) ? '#7C2D12' : '#1E293B';
-    ctx.beginPath(); ctx.arc(r * 0.38, r * 0.38, r * 1.05, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(224, 242, 254, 0.25)';
-    ctx.beginPath(); ctx.arc(-r * 0.32, -r * 0.34, r * 0.62, 0, Math.PI * 2); ctx.fill();
-  } else if (b.base === 'straight') {
-    ctx.fillStyle = '#1E293B'; ctx.fillRect(-r, -r, r * 2, r * 2);
+    // Heavy navy/steel plumb-bob anchor weight
+    ctx.fillStyle = '#1E3A8A'; ctx.fillRect(-r, -r, r * 2, r * 2);
     ctx.fillStyle = '#0F172A';
-    ctx.beginPath(); ctx.arc(r * 0.38, r * 0.38, r * 1.05, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(163, 230, 53, 0.22)';
-    ctx.beginPath(); ctx.arc(-r * 0.32, -r * 0.34, r * 0.66, 0, Math.PI * 2); ctx.fill();
-  } else if (b.base === 'boomerang') {
-    ctx.fillStyle = '#FB7185'; ctx.fillRect(-r, -r, r * 2, r * 2);
-    ctx.fillStyle = '#BE123C';
-    ctx.beginPath(); ctx.arc(r * 0.42, r * 0.42, r * 1.05, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(255, 228, 230, 0.42)';
-    ctx.beginPath(); ctx.arc(-r * 0.32, -r * 0.34, r * 0.68, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(r * 0.38, r * 0.42, r * 1.05, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(96, 165, 250, 0.28)';
+    ctx.beginPath(); ctx.arc(-r * 0.34, -r * 0.34, r * 0.62, 0, Math.PI * 2); ctx.fill();
+  } else if (b.base === 'straight') {
+    if (isSuper) {
+      // Dark-chrome plasma cue ball
+      ctx.fillStyle = '#1E293B'; ctx.fillRect(-r, -r, r * 2, r * 2);
+      ctx.fillStyle = '#020617';
+      ctx.beginPath(); ctx.arc(r * 0.38, r * 0.40, r * 1.05, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(163, 230, 53, 0.20)';
+      ctx.beginPath(); ctx.arc(-r * 0.30, -r * 0.32, r * 0.66, 0, Math.PI * 2); ctx.fill();
+    } else {
+      // Glossy ivory Cue Ball
+      ctx.fillStyle = '#F8FAFC'; ctx.fillRect(-r, -r, r * 2, r * 2);
+      ctx.fillStyle = '#CBD5E1';
+      ctx.beginPath(); ctx.arc(r * 0.38, r * 0.40, r * 1.02, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath(); ctx.arc(-r * 0.30, -r * 0.34, r * 0.46, 0, Math.PI * 2); ctx.fill();
+    }
   } else {
-    // standard: vibrant orange + dark bottom-right cel shadow + warm upper-left crescent
+    // standard: vibrant orange basketball
     ctx.fillStyle = '#F26A1B'; ctx.fillRect(-r, -r, r * 2, r * 2);
     ctx.fillStyle = '#C2410C';
     ctx.beginPath(); ctx.arc(r * 0.42, r * 0.42, r * 1.05, 0, Math.PI * 2); ctx.fill();
@@ -2741,9 +3039,8 @@ function drawSingleBall(ctx, b) {
     ctx.beginPath(); ctx.arc(-r * 0.36, -r * 0.38, r * 0.32, 0, Math.PI * 2); ctx.fill();
   }
 
-  // Rotating Curved Seams & Motifs
+  // === 4. Rotating Inner Motifs & Seams ===
   if (b.base === 'drop') {
-    // Keep downward chevron oriented cleanly downward for instant readability
     ctx.strokeStyle = '#FFFFFF';
     ctx.lineWidth = Math.max(2.6, r * 0.16);
     ctx.lineCap = 'round';
@@ -2753,90 +3050,92 @@ function drawSingleBall(ctx, b) {
     ctx.lineTo(0, r * 0.28);
     ctx.lineTo(r * 0.42, -r * 0.16);
     ctx.stroke();
-    ctx.strokeStyle = (b.dropTriggered && isSuper) ? '#FEF08A' : '#BAE6FD';
+    ctx.strokeStyle = (b.dropTriggered && isSuper) ? '#FEF08A' : '#93C5FD';
     ctx.lineWidth = Math.max(1.8, r * 0.1);
     ctx.beginPath();
     ctx.moveTo(-r * 0.28, -r * 0.48);
     ctx.lineTo(0, -r * 0.18);
     ctx.lineTo(r * 0.28, -r * 0.48);
     ctx.stroke();
+  } else if (b.base === 'magnet') {
+    // Crisp silver equator seam (unrotated vertical split matches dipole orb)
+    ctx.fillStyle = '#E2E8F0';
+    ctx.fillRect(-1.6, -r, 3.2, r * 2);
+    if (isSuper) {
+      // Crackling electric-gold zigzag lightning across the seam
+      const j = Math.sin(run.clock * 32) * 2.4;
+      ctx.strokeStyle = '#FDE047';
+      ctx.lineWidth = 2.2;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.85);
+      ctx.lineTo(-4.5 + j, -r * 0.35);
+      ctx.lineTo(4.0 - j, 0);
+      ctx.lineTo(-4.0 + j, r * 0.38);
+      ctx.lineTo(0, r * 0.85);
+      ctx.stroke();
+    }
   } else {
     ctx.rotate(b.angle);
     if (b.base === 'heavy') {
+      // Riveted steel equatorial band
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(-r, -3.5, r * 2, 7);
+      ctx.strokeStyle = '#94A3B8'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(-r, -3.5); ctx.lineTo(r, -3.5); ctx.moveTo(-r, 3.5); ctx.lineTo(r, 3.5); ctx.stroke();
       ctx.fillStyle = '#CBD5E1';
-      ctx.strokeStyle = '#1E293B'; ctx.lineWidth = 1;
-      for (let k = 0; k < 4; k++) {
-        const ang = (k / 4) * Math.PI * 2 + Math.PI * 0.25;
-        ctx.beginPath(); ctx.arc(Math.cos(ang) * r * 0.60, Math.sin(ang) * r * 0.60, 2.2, 0, Math.PI * 2);
-        ctx.fill(); ctx.stroke();
+      for (let k = -2; k <= 2; k++) {
+        ctx.beginPath(); ctx.arc(k * 6, 0, 1.5, 0, Math.PI * 2); ctx.fill();
       }
-    } else if (b.base === 'super') {
-      ctx.strokeStyle = '#F5D0FE'; ctx.lineWidth = Math.max(1.8, r * 0.11); ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.arc(0, -r * 0.72, r * 0.66, 0.35, Math.PI - 0.35); ctx.stroke();
-      ctx.beginPath(); ctx.arc(0, r * 0.72, r * 0.66, Math.PI + 0.35, Math.PI * 2 - 0.35); ctx.stroke();
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath(); ctx.arc(-r * 0.34, -r * 0.36, r * 0.16, 0, Math.PI * 2); ctx.fill();
-    } else if (b.base === 'ghost' || b.tempGhost) {
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)'; ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.arc(0, 0, r * 0.62, 0, Math.PI * 2); ctx.stroke();
-    } else if (b.base === 'ring') {
-      ctx.strokeStyle = '#B45309'; ctx.lineWidth = Math.max(1.5, r * 0.08);
-      ctx.beginPath(); ctx.moveTo(-r, 0); ctx.lineTo(r, 0); ctx.stroke();
-      ctx.beginPath(); ctx.arc(-r * 0.88, 0, r * 0.78, -Math.PI * 0.42, Math.PI * 0.42); ctx.stroke();
-      ctx.beginPath(); ctx.arc(r * 0.88, 0, r * 0.78, Math.PI * 0.58, Math.PI * 1.42); ctx.stroke();
-      ctx.strokeStyle = '#FEF08A'; ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.arc(0, 0, r * 0.48, 0, Math.PI * 2); ctx.stroke();
-    } else if (b.base === 'dart') {
-      ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = Math.max(2.0, r * 0.12); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.55, -r * 0.36); ctx.lineTo(-r * 0.06, 0); ctx.lineTo(-r * 0.55, r * 0.36);
-      ctx.moveTo(r * 0.02, -r * 0.36); ctx.lineTo(r * 0.50, 0); ctx.lineTo(r * 0.02, r * 0.36);
-      ctx.stroke();
-    } else if (b.base === 'straight') {
-      // Bold neon-lime directional chevron & stripe core
-      ctx.fillStyle = '#A3E635';
-      ctx.fillRect(-r, -r * 0.16, r * 2, r * 0.32);
-      ctx.strokeStyle = '#ECFCCB'; ctx.lineWidth = Math.max(2.0, r * 0.13); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.12, -r * 0.44); ctx.lineTo(r * 0.34, 0); ctx.lineTo(-r * 0.12, r * 0.44);
-      ctx.stroke();
-    } else if (b.base === 'boomerang') {
-      // Curved boomerang chevron motif (+ golden horseshoe U-accent on Super)
-      ctx.strokeStyle = isSuper ? '#FEF08A' : '#FFFFFF';
-      ctx.lineWidth = Math.max(2.6, r * 0.18);
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.44, -r * 0.34);
-      ctx.quadraticCurveTo(r * 0.42, 0, -r * 0.36, r * 0.40);
-      ctx.stroke();
       if (isSuper) {
-        ctx.strokeStyle = '#FACC15';
-        ctx.lineWidth = Math.max(2.0, r * 0.12);
+        // Molten orange-gold heat cracks for Titan Iron
+        ctx.strokeStyle = '#FB923C';
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.arc(0, r * 0.04, r * 0.56, Math.PI * 0.15, Math.PI * 0.85, false);
+        ctx.moveTo(-r * 0.55, -r * 0.6); ctx.lineTo(-r * 0.15, -r * 0.25); ctx.lineTo(r * 0.22, -r * 0.58);
+        ctx.moveTo(-r * 0.35, r * 0.68); ctx.lineTo(r * 0.08, r * 0.30); ctx.lineTo(r * 0.56, r * 0.45);
+        ctx.stroke();
+        ctx.strokeStyle = '#FDE047';
+        ctx.lineWidth = 1.1;
         ctx.stroke();
       }
-    } else if (b.base === 'split') {
-      // Crisp inner split-seam divider
-      ctx.strokeStyle = '#0369A1'; ctx.lineWidth = Math.max(2.4, r * 0.14);
-      ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(0, r); ctx.stroke();
-      ctx.strokeStyle = '#E0F2FE'; ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.moveTo(0, -r + 2); ctx.lineTo(0, r - 2); ctx.stroke();
+    } else if (b.base === 'super') {
+      // 90s marbled rubber swirl bands + glossy white wet-shine dot
+      ctx.strokeStyle = '#22D3EE'; ctx.lineWidth = 3.2; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(0, -r * 0.72, r * 0.74, 0.25, Math.PI - 0.25); ctx.stroke();
+      ctx.strokeStyle = '#67E8F9'; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.arc(0, r * 0.76, r * 0.70, Math.PI + 0.3, Math.PI * 2 - 0.3); ctx.stroke();
       ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath(); ctx.arc(-r * 0.42, 0, r * 0.14, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.arc(r * 0.42, 0, r * 0.14, 0, Math.PI * 2); ctx.fill();
-    } else if (b.base === 'magnet') {
-      // Crisp dark horseshoe / polarity bands
-      ctx.strokeStyle = '#1E293B'; ctx.lineWidth = Math.max(3.2, r * 0.2); ctx.lineCap = 'butt';
-      ctx.beginPath(); ctx.arc(0, -r * 0.04, r * 0.44, Math.PI * 0.08, Math.PI * 0.92, true); ctx.stroke();
-      ctx.strokeStyle = '#EF4444'; ctx.lineWidth = Math.max(2.6, r * 0.16);
-      ctx.beginPath(); ctx.moveTo(-r * 0.42, -r * 0.02); ctx.lineTo(-r * 0.42, r * 0.28); ctx.stroke();
-      ctx.strokeStyle = '#38BDF8';
-      ctx.beginPath(); ctx.moveTo(r * 0.42, -r * 0.02); ctx.lineTo(r * 0.42, r * 0.28); ctx.stroke();
-      ctx.fillStyle = '#F8FAFC';
-      ctx.fillRect(-r * 0.42 - 1.8, r * 0.28, 3.6, r * 0.16);
-      ctx.fillRect(r * 0.42 - 1.8, r * 0.28, 3.6, r * 0.16);
+      ctx.beginPath(); ctx.arc(-r * 0.34, -r * 0.36, r * 0.18, 0, Math.PI * 2); ctx.fill();
+    } else if (b.base === 'ring') {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+      ctx.beginPath(); ctx.arc(-r * 0.34, -r * 0.36, r * 0.20, 0, Math.PI * 2); ctx.fill();
+    } else if (b.base === 'straight') {
+      if (isSuper) {
+        // Railgun glowing neon-lime core ring
+        ctx.strokeStyle = '#A3E635';
+        ctx.lineWidth = 3.0;
+        ctx.beginPath(); ctx.arc(0, 0, r * 0.54, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = '#ECFCCB';
+        ctx.beginPath(); ctx.arc(0, 0, r * 0.20, 0, Math.PI * 2); ctx.fill();
+      } else {
+        // 3 pro-billiards measles dots (red/lime)
+        const dots = [
+          { x: -r * 0.42, y: -r * 0.28, c: '#EF4444' },
+          { x: r * 0.44,  y: -r * 0.14, c: '#EF4444' },
+          { x: -r * 0.04, y: r * 0.46,  c: '#84CC16' }
+        ];
+        for (let i = 0; i < dots.length; i++) {
+          ctx.fillStyle = dots[i].c;
+          ctx.beginPath(); ctx.arc(dots[i].x, dots[i].y, 2.7, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.beginPath(); ctx.arc(-r * 0.36, -r * 0.38, 2.2, 0, Math.PI * 2); ctx.fill();
+    } else if (b.base === 'split') {
+      ctx.fillStyle = '#E0F2FE';
+      ctx.beginPath(); ctx.arc(-r * 0.34, -r * 0.36, r * 0.16, 0, Math.PI * 2); ctx.fill();
     } else {
       // standard: True curved basketball seam arcs in #1E1B2E
       ctx.strokeStyle = '#1E1B2E';
@@ -2849,9 +3148,27 @@ function drawSingleBall(ctx, b) {
   ctx.restore();
 
   // Crisp outer perimeter stroke
-  ctx.strokeStyle = b.base === 'heavy' ? '#1E293B' : (b.base === 'ghost' || b.tempGhost ? '#DDD6FE' : (b.base === 'drop' && b.dropTriggered && isSuper ? '#FEF08A' : 'rgba(15, 23, 42, 0.55)'));
+  ctx.strokeStyle = b.base === 'heavy' ? '#1E293B' : (b.base === 'straight' && !isSuper ? '#64748B' : (b.base === 'drop' && b.dropTriggered && isSuper ? '#FEF08A' : 'rgba(15, 23, 42, 0.55)'));
   ctx.lineWidth = b.base === 'heavy' ? 2.2 : 1.5;
   ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
+
+  // Ring Ball: Saturn ring FRONT half in front of orb
+  if (b.base === 'ring') {
+    ctx.save();
+    ctx.rotate(-0.34);
+    if (isSuper) {
+      ctx.strokeStyle = '#FACC15'; ctx.lineWidth = 4.6;
+      ctx.beginPath(); ctx.ellipse(0, 0, r * 1.56, r * 0.44, 0, 0, Math.PI); ctx.stroke();
+      ctx.strokeStyle = '#FEF08A'; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.ellipse(0, 0, r * 1.32, r * 0.34, 0, 0, Math.PI); ctx.stroke();
+    } else {
+      ctx.strokeStyle = '#F5D0FE'; ctx.lineWidth = 4.2;
+      ctx.beginPath(); ctx.ellipse(0, 0, r * 1.48, r * 0.40, 0, 0, Math.PI); ctx.stroke();
+      ctx.strokeStyle = '#E879F9'; ctx.lineWidth = 2.0;
+      ctx.beginPath(); ctx.ellipse(0, 0, r * 1.48, r * 0.40, 0, 0, Math.PI); ctx.stroke();
+    }
+    ctx.restore();
+  }
 
   ctx.restore();
 }
