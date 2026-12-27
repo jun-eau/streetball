@@ -127,7 +127,7 @@ export const CORE_PERKS = [
 ];
 
 export const RISK_REWARDS = [
-  { id: 'base_plus8',      name: 'Base Power',     icon: '⚡', plus: '+ 8 Base Score on every make' },
+  { id: 'base_plus8',      name: 'Base Power',     icon: '⚡', plus: '+ 10 Base Score on every make' },
   { id: 'all_x25',         name: 'Big Multiplier', icon: '💥', plus: '+ All shots worth x2.5' },
   { id: 'swish_x2',        name: 'Big Swish',      icon: '💎', plus: '+ Swishes worth x2' },
   { id: 'swish_refund',    name: 'Swish Refund',   icon: '♻️', plus: '+ Swishes refund ball' },

@@ -715,8 +715,8 @@ function handleBallScored(ball, hoop, callbacks) {
   const tags = [{ text: isSwish ? 'SWISH +4' : 'MAKE +2', color: isSwish ? '#FFB84D' : '#FFFFFF' }];
 
   if (hasRiskReward('base_plus8')) {
-    base += 8;
-    tags.push({ text: 'BASE +8', color: '#FDE047' });
+    base += 10;
+    tags.push({ text: 'BASE +10', color: '#FDE047' });
   }
   if (ball.base === 'straight') {
     base += 3;
