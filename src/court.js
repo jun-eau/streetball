@@ -2518,7 +2518,7 @@ function drawHoopsFront(ctx) {
 
 function getRibbonColor(b, isOnFireRun) {
   if (b.base === 'drop' && b.dropTriggered && isSuperBall('drop')) return '#F97316';
-  if (b.base === 'boomerang') return isSuperBall('boomerang') ? '#FACC15' : '#FB7185';
+  if (b.base === 'boomerang') return isSuperBall('boomerang') ? '#FDE047' : '#F59E0B';
   if (b.base === 'straight') return isSuperBall('straight') ? '#A3E635' : '#F8FAFC';
   if (b.base === 'ring') return isSuperBall('ring') ? '#FACC15' : '#E879F9';
   if (b.base === 'magnet') return '#EF4444';
@@ -2612,75 +2612,98 @@ function drawSingleBall(ctx, b) {
 
   // === 1. Non-Circular Break-Out Silhouettes ===
 
-  // Boomerang (spinning L-shaped painted boomerang) / Horseshoe (spinning metallic-gold U)
+  // Boomerang (chunky painted wooden curved boomerang) / Horseshoe (metallic-gold U)
   if (b.base === 'boomerang') {
     const spin = isFlying ? b.angle : (run.clock * 1.6);
     ctx.save();
     ctx.rotate(spin);
     if (isSuper) {
-      // Metallic-gold U-shaped horseshoe with nail holes
+      // Metallic-gold U-shaped horseshoe scaled proportionally to r with nail holes
       ctx.lineCap = 'round';
+      const hsR = r * 0.68;
       ctx.strokeStyle = '#78350F';
-      ctx.lineWidth = 11.5;
+      ctx.lineWidth = r * 0.66;
       ctx.beginPath();
-      ctx.arc(0, 1, r * 0.66, Math.PI * 0.78, Math.PI * 0.22, false);
+      ctx.arc(0, r * 0.05, hsR, Math.PI * 0.78, Math.PI * 0.22, false);
       ctx.stroke();
       ctx.strokeStyle = '#B45309';
-      ctx.lineWidth = 9.0;
+      ctx.lineWidth = r * 0.52;
       ctx.beginPath();
-      ctx.arc(0, 1, r * 0.66, Math.PI * 0.78, Math.PI * 0.22, false);
+      ctx.arc(0, r * 0.05, hsR, Math.PI * 0.78, Math.PI * 0.22, false);
       ctx.stroke();
       ctx.strokeStyle = '#FACC15';
-      ctx.lineWidth = 6.5;
+      ctx.lineWidth = r * 0.37;
       ctx.beginPath();
-      ctx.arc(0, 0.2, r * 0.66, Math.PI * 0.80, Math.PI * 0.20, false);
+      ctx.arc(0, r * 0.01, hsR, Math.PI * 0.80, Math.PI * 0.20, false);
       ctx.stroke();
       // Specular highlight arc
       ctx.strokeStyle = '#FEF9C3';
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = r * 0.13;
       ctx.beginPath();
-      ctx.arc(0, -1, r * 0.66, Math.PI * 1.08, Math.PI * 1.68, false);
+      ctx.arc(0, -r * 0.05, hsR, Math.PI * 1.08, Math.PI * 1.68, false);
       ctx.stroke();
       // 4 dark nail holes
       ctx.fillStyle = '#451A03';
       const nails = [Math.PI * 0.96, Math.PI * 1.28, Math.PI * 1.72, Math.PI * 2.04];
       for (let i = 0; i < nails.length; i++) {
         ctx.beginPath();
-        ctx.arc(Math.cos(nails[i]) * r * 0.66, 0.6 + Math.sin(nails[i]) * r * 0.66, 1.5, 0, Math.PI * 2);
+        ctx.arc(Math.cos(nails[i]) * hsR, r * 0.03 + Math.sin(nails[i]) * hsR, r * 0.095, 0, Math.PI * 2);
         ctx.fill();
       }
     } else {
-      // L-shaped coral/wood boomerang with yellow & white wingtips
+      // Chunky curved wooden boomerang (~1.25*r arms, ~0.46*r limb thickness, rounded wingtips)
+      const p0x = -r * 0.68, p0y = -r * 0.66;
+      const cpx = r * 1.04,  cpy = -r * 0.04;
+      const p1x = -r * 0.58, p1y = r * 0.70;
+      const woodW = r * 0.46;
+      const outlineW = woodW + 4.4;
+
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      // Dark wood outer outline
+      ctx.strokeStyle = '#92400E';
+      ctx.lineWidth = outlineW;
       ctx.beginPath();
-      ctx.moveTo(-r * 0.88, -r * 0.62);
-      ctx.quadraticCurveTo(r * 0.78, -r * 0.08, -r * 0.72, r * 0.78);
-      ctx.lineTo(-r * 0.36, r * 0.64);
-      ctx.quadraticCurveTo(r * 0.20, -r * 0.02, -r * 0.44, -r * 0.48);
-      ctx.closePath();
-      ctx.fillStyle = '#FB7185';
-      ctx.fill();
-      ctx.strokeStyle = '#881337';
-      ctx.lineWidth = 1.8;
+      ctx.moveTo(p0x, p0y);
+      ctx.quadraticCurveTo(cpx, cpy, p1x, p1y);
       ctx.stroke();
-      // Shaded lower arm bevel
-      ctx.save();
-      ctx.clip();
-      ctx.fillStyle = '#E11D48';
+
+      // Main warm painted-wood fill
+      ctx.strokeStyle = '#D97706';
+      ctx.lineWidth = woodW;
       ctx.beginPath();
-      ctx.moveTo(-r * 0.95, 0);
-      ctx.lineTo(r * 0.95, r * 0.15);
-      ctx.lineTo(r * 0.95, r);
-      ctx.lineTo(-r * 0.95, r);
-      ctx.closePath();
-      ctx.fill();
-      // Crisp striped wingtips (#FEF08A & #FFFFFF)
-      ctx.fillStyle = '#FEF08A';
-      ctx.fillRect(-r * 0.95, -r * 0.66, r * 0.56, r * 0.24);
-      ctx.fillRect(-r * 0.82, r * 0.52, r * 0.58, r * 0.24);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(-r * 0.95, -r * 0.48, r * 0.52, r * 0.11);
-      ctx.fillRect(-r * 0.78, r * 0.42, r * 0.56, r * 0.11);
-      ctx.restore();
+      ctx.moveTo(p0x, p0y);
+      ctx.quadraticCurveTo(cpx, cpy, p1x, p1y);
+      ctx.stroke();
+
+      // Subtle upper bevel highlight along centerline
+      ctx.strokeStyle = '#F59E0B';
+      ctx.lineWidth = woodW * 0.36;
+      ctx.beginPath();
+      ctx.moveTo(p0x + r * 0.03, p0y - r * 0.06);
+      ctx.quadraticCurveTo(cpx - r * 0.05, cpy - r * 0.08, p1x + r * 0.05, p1y - r * 0.05);
+      ctx.stroke();
+
+      // Painted wingtip bands (#FEF3C7 cream + #DC2626 red-ochre) aligned to curve tangents
+      const drawBand = (t, bandLen, color) => {
+        const omt = 1 - t;
+        const bx = omt * omt * p0x + 2 * omt * t * cpx + t * t * p1x;
+        const by = omt * omt * p0y + 2 * omt * t * cpy + t * t * p1y;
+        const tx = 2 * omt * (cpx - p0x) + 2 * t * (p1x - cpx);
+        const ty = 2 * omt * (cpy - p0y) + 2 * t * (p1y - cpy);
+        const ang = Math.atan2(ty, tx);
+        ctx.save();
+        ctx.translate(bx, by);
+        ctx.rotate(ang);
+        ctx.fillStyle = color;
+        ctx.fillRect(-bandLen * 0.5, -woodW * 0.46, bandLen, woodW * 0.92);
+        ctx.restore();
+      };
+      drawBand(0.11, r * 0.16, '#FEF3C7');
+      drawBand(0.22, r * 0.14, '#DC2626');
+      drawBand(0.89, r * 0.16, '#FEF3C7');
+      drawBand(0.78, r * 0.14, '#DC2626');
     }
     ctx.restore();
     ctx.restore();

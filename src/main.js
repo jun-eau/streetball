@@ -273,7 +273,9 @@ function checkCombo(kind, id) {
     if (id === 'heavy_quota' && (hasPerk('clutch_closer') || hasPerk('overkill_bank'))) return true;
     if (id === 'no_mulligans' && hasPerk('heavy_quota')) return true;
     if (id === 'tunnel_vision' && run.playstyles.length >= 2) return true;
+    if (id === 'full_arsenal' && new Set(run.persistentRack.filter(b => b !== 'standard')).size >= 2) return true;
   } else if (kind === 'ball') {
+    if (hasPerk('full_arsenal') && !hasBall(id)) return true;
     if (id === 'super' && (hasPlaystyle('pinball_wizard') || hasPlaystyle('alley_oop') || hasBall('split'))) return true;
     if (id === 'ring' && (hasPlaystyle('ring_master') || hasPlaystyle('rainmaker') || hasBall('split'))) return true;
     if (id === 'heavy' && hasPerk('heavy_hitter')) return true;
@@ -371,7 +373,7 @@ function generatePlaystyleOffer(excludeKeys = new Set()) {
 
 function generateBallOrSuperOffer(excludeKeys = new Set()) {
   const superCandidates = [];
-  if (run.roundNum >= 8) {
+  if (run.roundNum >= 6) {
     const uniqueOwned = [...new Set(run.persistentRack.filter(id => id !== 'standard'))];
     uniqueOwned.forEach((id) => {
       if (!run.superBalls[id] && !excludeKeys.has('super_ball:' + id)) {
@@ -430,7 +432,7 @@ function generateBallOrSuperOffer(excludeKeys = new Set()) {
     };
   };
 
-  if (run.roundNum >= 8 && superCandidates.length > 0 && (newBallCandidates.length === 0 || Math.random() < 0.48)) {
+  if (run.roundNum >= 6 && superCandidates.length > 0 && (newBallCandidates.length === 0 || Math.random() < 0.48)) {
     return mkSuperOffer(superCandidates[Math.floor(Math.random() * superCandidates.length)]);
   }
   if (newBallCandidates.length > 0) {

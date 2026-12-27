@@ -411,16 +411,21 @@ function integrateBallForces(b, dt, isPreview, simCtx = null) {
     }
   }
 
-  // Magnet Ball: locks onto active hoop from anywhere on the court after apex
+  // Magnet Ball: high-arc cylinder homing lifts cleanly over the rim post and dives through center
   if (b.base === 'magnet' && b.magnetLocked && (isPreview || b.state === 'FLYING')) {
     const targetHoop = getActiveHoopForMagnet();
     if (targetHoop) {
       const hTarget = isPreview ? getHoopPosAt(targetHoop, simCtx ? simCtx.tOffset : 0) : targetHoop;
-      const tx = hTarget.x, ty = hTarget.y - 6;
+      const tx = hTarget.x;
       const isSuper = isSuperBall('magnet');
       const strength = isSuper ? 12.5 : 9.0;
+      const horizDist = Math.abs(tx - b.x);
+      const farT = Math.min(1, Math.max(0, (horizDist - 22) / 58));
+      const ty = (hTarget.y - 6) - farT * 68;
       const desiredVx = (tx - b.x) * (isSuper ? 5.6 : 4.6);
-      const desiredVy = Math.max(150, (ty - b.y) * (isSuper ? 5.4 : 4.4) + 85);
+      const gravLift = farT * (GRAVITY / strength) * 0.85;
+      const minVy = 240 * (1 - farT) - 340 * farT;
+      const desiredVy = Math.max(minVy, (ty - b.y) * (isSuper ? 5.4 : 4.4) + 120 * (1 - farT) - gravLift);
       b.vx += (desiredVx - b.vx) * Math.min(1, strength * dt);
       b.vy += (desiredVy - b.vy) * Math.min(1, strength * dt);
     }
@@ -701,6 +706,29 @@ function handleBallScored(ball, hoop, callbacks) {
     base += 6;
     tags.push({ text: 'RINGER +6', color: '#FDE047' });
   }
+  if (isSwish && ball.base === 'magnet' && ball.magnetLocked && isSuperBall('magnet')) {
+    base += 8;
+    tags.push({ text: 'SUPER MAGNET +8', color: '#FDE047' });
+  }
+  if (bspLvl > 0 && isBankShot) {
+    const bspBase = bspLvl === 3 ? 12 : (bspLvl === 2 ? 8 : 4);
+    base += bspBase;
+    tags.push({ text: `BANK PRO +${bspBase}`, color: '#7DD3FC' });
+  }
+  if (gsLvl > 0 && ball.slamUsed) {
+    const slamBase = gsLvl === 3 ? 18 : (gsLvl === 2 ? 12 : 6);
+    base += slamBase;
+    tags.push({ text: `SLAM +${slamBase}`, color: '#38BDF8' });
+  }
+  if (hasPerk('full_arsenal')) {
+    const uniqueSpecials = new Set(run.persistentRack.filter(id => id !== 'standard')).size;
+    const uniqueSupers = Object.keys(run.superBalls).filter(id => run.superBalls[id]).length;
+    const arsenalPts = (uniqueSpecials + uniqueSupers) * 3;
+    if (arsenalPts > 0) {
+      base += arsenalPts;
+      tags.push({ text: `ARSENAL +${arsenalPts}`, color: '#FDE047' });
+    }
+  }
 
   let mult = 1;
   if (hasPerk('hot_hand') && run.makeStreak >= 2) {
@@ -740,7 +768,7 @@ function handleBallScored(ball, hoop, callbacks) {
     tags.push({ text: `PINBALL x${m}`, color: '#F0ABFC' });
   }
   if (bspLvl > 0 && isBankShot) {
-    const m = bspLvl === 3 ? 3 : (bspLvl === 2 ? 2.5 : 2);
+    const m = bspLvl === 3 ? 2.5 : (bspLvl === 2 ? 2.0 : 1.5);
     mult *= m;
     tags.push({ text: `BANK PRO x${m}`, color: '#7DD3FC' });
   }
@@ -750,7 +778,7 @@ function handleBallScored(ball, hoop, callbacks) {
     tags.push({ text: `ROOF SHOT x${m}`, color: '#2DD4BF' });
   }
   if (gsLvl > 0 && ball.slamUsed) {
-    const m = gsLvl === 3 ? 2.75 : (gsLvl === 2 ? 2.25 : 1.75);
+    const m = gsLvl === 3 ? 2.25 : (gsLvl === 2 ? 2.0 : 1.5);
     mult *= m;
     tags.push({ text: `SLAM x${m}`, color: '#38BDF8' });
   }
@@ -766,10 +794,6 @@ function handleBallScored(ball, hoop, callbacks) {
     const pMult = 1 + ball.phasedCount * (isPhantom ? 2 : 1);
     mult *= pMult;
     tags.push({ text: `${isPhantom ? 'PHANTOM' : 'PHASE'} x${pMult}`, color: '#C084FC' });
-  }
-  if (isSwish && ball.base === 'magnet' && ball.magnetLocked && isSuperBall('magnet')) {
-    mult *= 1.5;
-    tags.push({ text: 'SUPER MAGNET x1.5', color: '#FDE047' });
   }
   if (ball.base === 'drop' && ball.dropTriggered && isSuperBall('drop')) {
     mult *= 2;

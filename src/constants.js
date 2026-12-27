@@ -11,10 +11,10 @@ export const BASE_BALLS = {
   ring:     { id: 'ring',     name: 'Ring Ball',   icon: '🌟', color: '#E879F9', radius: 17,   desc: 'Drops a vivid x4 Ring at its peak for your next shot.',                       superName: 'Gold Ring Ball',  superDesc: 'Drops a persistent x4 Gold Ring that stays active for every shot all round!' },
   dart:     { id: 'dart',     name: 'Dart Ball',   icon: '⚡', color: '#06B6D4', radius: 12.5, desc: 'Small, fast low-gravity laser. Ignores wind & threads tight gaps.',      superName: 'Laser Dart',      superDesc: 'Flatter 0.58x gravity +6 base pts on clean Swish!' },
   split:    { id: 'split',    name: 'Split Ball',  icon: '💠', color: '#38BDF8', radius: 17,   desc: 'Splits into 2 balls right at its peak.',                                 superName: 'Triple Split',    superDesc: 'Splits into 3 balls right at its peak!' },
-  magnet:   { id: 'magnet',   name: 'Magnet Ball', icon: '🧲', color: '#EF4444', radius: 17,   desc: 'Locks onto the hoop at its peak and curves straight to the rim.',        superName: 'Super Magnet',    superDesc: 'Stronger hoop lock + x1.5 on clean Swish!' },
+  magnet:   { id: 'magnet',   name: 'Magnet Ball', icon: '🧲', color: '#EF4444', radius: 17,   desc: 'Locks onto the hoop at its peak and curves straight to the rim.',        superName: 'Super Magnet',    superDesc: 'Stronger high-arc hoop lock +8 base pts on clean Swish!' },
   drop:     { id: 'drop',     name: 'Drop Ball',     icon: '⚓', color: '#1D4ED8', radius: 17,   desc: 'Stops horizontally at its peak and drops straight down.',                   superName: 'Meteor Drop',     superDesc: 'Faster plunge, smashes obstacles below & scores x2!' },
   straight: { id: 'straight', name: 'Straight-Shot', icon: '🏹', color: '#F8FAFC', radius: 15.5, desc: 'Zero-gravity line drive; ignores wind. +3 base pts on makes & x1.5 on any bank or bounce make.',     superName: 'Railgun',         superDesc: 'Keeps +3 base; smashes Glass & Blockers at full speed + x2 on any bank or bounce make!' },
-  boomerang: { id: 'boomerang', name: 'Boomerang', icon: '🪃', color: '#FB7185', radius: 17, desc: 'Unlimited aim line! Ignores wind & curves strongly toward the hoop after its peak.', superName: 'Horseshoe', superDesc: 'Ringer! Hitting the rim stops the ball & scores a huge bonus (+6 base & x2)!' }
+  boomerang: { id: 'boomerang', name: 'Boomerang', icon: '🪃', color: '#B45309', radius: 19.5, desc: 'Unlimited aim line! Ignores wind & curves strongly toward the hoop after its peak.', superName: 'Horseshoe', superDesc: 'Ringer! Hitting the rim stops the ball & scores a huge bonus (+6 base & x2)!' }
 };
 
 export const SPECIAL_BALL_IDS = ['heavy', 'super', 'ghost', 'ring', 'dart', 'split', 'magnet', 'drop', 'straight', 'boomerang'];
@@ -75,9 +75,9 @@ export const PLAYSTYLES = [
     name: 'Bank Shot Pro',
     icon: '🪟',
     levels: [
-      'Backboard banks count as Swishes + x2.',
-      'x2.5 + softer forgiving backboard.',
-      'x3 + bank makes spawn x2 Ring.'
+      'Backboard banks count as Swishes +4 base & x1.5.',
+      '+8 base & x2 + softer forgiving backboard.',
+      '+12 base & x2.5 + bank makes spawn x2 Ring.'
     ]
   },
   {
@@ -105,9 +105,9 @@ export const PLAYSTYLES = [
     name: 'Gravity Slam',
     icon: '⬇️',
     levels: [
-      'Tap high mid-air to slam down; slammed makes x1.75 + wider rim forgiveness.',
-      'x2.25 + wider rim forgiveness; slammed rim-ins count as Swishes.',
-      'x2.75 + slam pulls airborne balls toward rim center.'
+      'Tap high mid-air to slam down; slammed makes +6 base & x1.5 + wider rim forgiveness.',
+      '+12 base & x2 + wider rim forgiveness; slammed rim-ins count as Swishes.',
+      '+18 base & x2.25 + slam pulls airborne balls toward rim center.'
     ]
   }
 ];
@@ -122,7 +122,8 @@ export const CORE_PERKS = [
   { id: 'hot_hand',      maxStacks: 1, incompatibleWith: [],            gold: false, name: 'Hot Hand',      icon: '🖐️', desc: 'Consecutive makes (2+) stack +0.2x multiplier per shot (max x3.0) until a miss.' },
   { id: 'big_backboard', maxStacks: 2, incompatibleWith: [],            gold: false, name: 'Big Backboard', icon: '📐', desc: 'Backboard grows +40% taller (stacks to +80%).' },
   { id: 'sweet_spot',    maxStacks: 1, incompatibleWith: [],            gold: true,  name: 'Sweet Spot',    icon: '📌', desc: 'Hitting the front of the backboard banks straight into the center of the hoop!' },
-  { id: 'overkill_bank', maxStacks: 2, incompatibleWith: [],            gold: true,  name: 'Overkill Bank', icon: '🏦', desc: 'Carry excess pts to next round (max 30% of next goal). Stack 2: Unused balls boost carryover +15% each (max 50% of next goal).' }
+  { id: 'overkill_bank', maxStacks: 2, incompatibleWith: [],            gold: true,  name: 'Overkill Bank', icon: '🏦', desc: 'Carry excess pts to next round (max 30% of next goal). Stack 2: Unused balls boost carryover +15% each (max 50% of next goal).' },
+  { id: 'full_arsenal',  maxStacks: 1, incompatibleWith: [],            gold: true,  name: 'Full Arsenal',  icon: '🧰', desc: '+3 Base Score per unique Special Ball in your rack (+3 more per Super Ball unlocked).' }
 ];
 
 export const RISK_REWARDS = [
@@ -189,7 +190,7 @@ export const OVERTIME_TWISTS = ['LOW-G', 'BOUNCY FLOOR', 'DOUBLE RINGS', 'STRONG
 
 export const GAUNTLET_ROUNDS = 15;
 
-export const GAUNTLET_TARGETS = [8, 11, 15, 20, 26, 34, 44, 56, 70, 88, 110, 136, 168, 205, 250];
+export const GAUNTLET_TARGETS = [8, 11, 15, 18, 24, 31, 42, 55, 70, 90, 115, 148, 190, 250, 330];
 
 export function getCourtPosition(r) {
   return ((Math.max(1, r) - 1) % 3) + 1;
@@ -201,8 +202,12 @@ export function isOvertimeBossRound(r) {
 
 export function getTargetForRound(r) {
   if (r <= GAUNTLET_ROUNDS) return GAUNTLET_TARGETS[Math.max(0, r - 1)];
-  const base = Math.round(250 * Math.pow(1.26, r - GAUNTLET_ROUNDS));
-  return isOvertimeBossRound(r) ? Math.round(base * 1.25) : base;
+  let base = GAUNTLET_TARGETS[GAUNTLET_ROUNDS - 1];
+  for (let k = GAUNTLET_ROUNDS + 1; k <= r; k++) {
+    const court = Math.floor((k - (GAUNTLET_ROUNDS + 1)) / 3);
+    base *= (1.24 + 0.08 * court + 0.015 * court * court);
+  }
+  return isOvertimeBossRound(r) ? Math.round(base * 1.25) : Math.round(base);
 }
 
 export const OT_BOSS_COUNTERS = [
