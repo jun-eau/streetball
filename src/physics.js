@@ -137,17 +137,18 @@ export function spawnPersistentRing(x, y, mult = 2, opts = {}) {
   const persistent = !!opts.persistent;
   const color = opts.color || null;
 
+  const maxSpawned = rmLvl >= 3 ? 4 : (rmLvl > 0 ? 3 : 2);
   let activeCount = 0;
   for (let i = 0; i < roundSpawnedRings.length; i++) {
     if (!roundSpawnedRings[i].hit) activeCount++;
   }
-  if (activeCount >= 2) return null;
+  if (activeCount >= maxSpawned) return null;
 
   const clampedX = Math.max(64, Math.min(WORLD_W - 76, x));
   const clampedY = Math.max(RAINMAKER_Y + 28, Math.min(FLOOR_Y - 90, y));
   const rg = {
     x: clampedX, y: clampedY,
-    r: BALL_R * 1.75,
+    r: rmLvl > 0 ? BALL_R * 2.15 : BALL_R * 1.75,
     hit: false, phase: 0, mult: finalMult,
     persistent, color
   };
@@ -185,7 +186,7 @@ export function isBallSpotSolvable(sx, sy, baseType = (state.run.roundQueue[0] |
   const dartG = isSuperBall('dart') ? 0.58 : 0.68;
   const gMult = (baseType === 'dart' ? dartG : (baseType === 'heavy' ? 1.75 : 1.0)) * (hasTwist('LOW-G') ? 0.72 : 1.0) * (hasBossCounter('heavy_air') ? 1.25 : 1.0);
   const g = GRAVITY * gMult;
-  const wind = (baseType === 'heavy' || baseType === 'dart') ? 0 : state.run.windX;
+  const wind = (baseType === 'heavy' || baseType === 'dart' || baseType === 'boomerang') ? 0 : state.run.windX;
   const testTimes = [0.62, 0.88, 1.15];
 
   for (let ti = 0; ti < testTimes.length; ti++) {
@@ -331,6 +332,24 @@ export function getOrbitPosAt(ob, hPos, tOffset = 0) {
   };
 }
 
+function activateBoomerangCurve(b, isPreview, simCtx = null) {
+  if (b.base !== 'boomerang' || b.boomerangActive) return;
+  const targetHoop = getActiveHoopForMagnet();
+  if (!targetHoop) return;
+  const hTarget = isPreview ? getHoopPosAt(targetHoop, simCtx ? simCtx.tOffset : 0) : targetHoop;
+  const tx = hTarget.x, ty = hTarget.y;
+  const dx = tx - b.x, dy = (ty - 16) - b.y;
+  const dist = Math.hypot(dx, dy) || 1;
+  b.boomerangActive = true;
+  b.boomerangAx = (dx / dist) * 1500;
+  b.boomerangAy = (dy / dist) * (dy < 0 ? 1550 : 450);
+  b.omega = (b.boomerangAx >= 0 ? 1 : -1) * 16;
+  if (!isPreview) {
+    state.pools.shockwaves.push({ x: b.x, y: b.y, r: b.r, maxR: b.r * 3.8, life: 0.28, maxLife: 0.28, color: '#FB7185' });
+    sound.playChime(2);
+  }
+}
+
 // Unified micro-integrator used by BOTH live physics AND Aiming Preview
 function integrateBallForces(b, dt, isPreview, simCtx = null) {
   const { hoops, lowGBubbles, portals, boostRings } = state.court;
@@ -353,14 +372,21 @@ function integrateBallForces(b, dt, isPreview, simCtx = null) {
       }
     }
   }
+  if (b.base === 'boomerang' && b.boomerangActive && (isPreview || b.state === 'FLYING')) {
+    gMult *= 0.68;
+  }
 
   b.vy += GRAVITY * gMult * dt;
-  const windImmune = b.base === 'heavy' || b.base === 'dart' || b.base === 'straight' || (b.base === 'drop' && b.dropTriggered);
+  if (b.base === 'boomerang' && b.boomerangActive && (isPreview || b.state === 'FLYING')) {
+    b.vx += b.boomerangAx * dt;
+    b.vy += b.boomerangAy * dt;
+  }
+  const windImmune = b.base === 'heavy' || b.base === 'dart' || b.base === 'straight' || b.base === 'boomerang' || (b.base === 'drop' && b.dropTriggered);
   if (!windImmune && run.windX !== 0) {
     b.vx += run.windX * dt;
   }
 
-  // Apex Lock/Plunge Triggers for Magnet Ball & Drop Ball (synced for preview & live)
+  // Apex Lock/Plunge/Curve Triggers for Magnet, Boomerang & Drop Ball (synced for preview & live)
   if ((isPreview || b.state === 'FLYING') && prevVy <= 0 && b.vy > 0) {
     if (b.base === 'magnet' && !b.magnetLocked) {
       b.magnetLocked = true;
@@ -368,6 +394,9 @@ function integrateBallForces(b, dt, isPreview, simCtx = null) {
         state.pools.shockwaves.push({ x: b.x, y: b.y, r: b.r, maxR: b.r * 3.8, life: 0.30, maxLife: 0.30, color: '#FDE047' });
         sound.playChime(2);
       }
+    }
+    if (b.base === 'boomerang' && !b.boomerangActive) {
+      activateBoomerangCurve(b, isPreview, simCtx);
     }
     if (b.base === 'drop' && !b.dropTriggered) {
       b.dropTriggered = true;
@@ -434,6 +463,9 @@ function integrateBallForces(b, dt, isPreview, simCtx = null) {
           state.pools.shockwaves.push({ x: b.x, y: b.y, r: b.r, maxR: b.r * 3.8, life: 0.30, maxLife: 0.30, color: '#FDE047' });
           sound.playChime(2);
         }
+      }
+      if (b.base === 'boomerang' && !b.boomerangActive) {
+        activateBoomerangCurve(b, isPreview, simCtx);
       }
       if (roofLvl > 0) {
         b.touchedCeiling = true;
@@ -522,7 +554,7 @@ export function triggerRingCheck(b, prevX, prevY, ringList, isSpawned) {
   if (b.flightTime < 0.18) return;
   const rmLvl = getPlaystyleLevel('ring_master');
   const rmMinMult = rmLvl === 3 ? 4 : (rmLvl === 2 ? 3 : (rmLvl === 1 ? 2.5 : 1));
-  const maxRingCap = rmLvl >= 3 ? 16 : (rmLvl > 0 ? 12 : 8);
+  const maxRingCap = rmLvl >= 3 ? 64 : (rmLvl === 2 ? 32 : (rmLvl === 1 ? 16 : 8));
   if (!b.hitRingRefs) b.hitRingRefs = [];
   if (typeof b.ringsPassed !== 'number') b.ringsPassed = 0;
 
@@ -659,6 +691,14 @@ function handleBallScored(ball, hoop, callbacks) {
     const shatterBonus = hasPerk('heavy_hitter') ? 6 : 3;
     base += shatterBonus;
     tags.push({ text: `SHATTER +${shatterBonus}`, color: '#22D3EE' });
+  }
+  if (ringLvl > 0 && ball.ringsPassed > 0) {
+    const rmBase = ball.ringsPassed * (ringLvl === 3 ? 8 : (ringLvl === 2 ? 5 : 3));
+    base += rmBase;
+    tags.push({ text: `RING MASTER +${rmBase}`, color: '#FACC15' });
+  }
+  if (ball.horseshoeScored) {
+    tags.push({ text: 'HORSESHOE!', color: '#FB7185' });
   }
 
   let mult = 1;
@@ -1120,8 +1160,17 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
         }
       }
     };
-    collideCircle(b, rimLeftX, ry, h.rimRadius, rimRest, onRim);
-    collideCircle(b, rimRightX, ry, h.rimRadius, rimRest, onRim);
+    const hitRimL = collideCircle(b, rimLeftX, ry, h.rimRadius, rimRest, onRim);
+    const hitRimR = collideCircle(b, rimRightX, ry, h.rimRadius, rimRest, onRim);
+    if ((hitRimL || hitRimR) && !isCapped && b.base === 'boomerang' && isSuperBall('boomerang') && (isPreview || b.state === 'FLYING')) {
+      if (isPreview) {
+        simCtx.scored = true;
+      } else {
+        b.touchedRim = true;
+        b.horseshoeScored = true;
+        handleBallScored(b, h, callbacks);
+      }
+    }
 
     if (!hasBossCounter('no_backboard')) {
       const closestY = Math.max(boardTop, Math.min(boardBottom, b.y));
@@ -1148,7 +1197,7 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
               const gEff = b.base === 'straight'
                 ? 0
                 : GRAVITY * (b.base === 'dart' ? dartG : (b.base === 'heavy' ? 1.75 : 1.0)) * (hasTwist('LOW-G') ? 0.72 : 1.0) * (hasBossCounter('heavy_air') ? 1.25 : 1.0);
-              const aWind = (b.base !== 'heavy' && b.base !== 'dart' && b.base !== 'straight') ? run.windX : 0;
+              const aWind = (b.base !== 'heavy' && b.base !== 'dart' && b.base !== 'straight' && b.base !== 'boomerang') ? run.windX : 0;
               b.vx = (hFuture.x - b.x) / tFlight - 0.5 * aWind * tFlight;
               b.vy = ((hFuture.y - 4) - b.y - 0.5 * gEff * tFlight * tFlight) / tFlight;
               if (isPreview) {
@@ -1240,10 +1289,12 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
       } else {
         sound.playBumper(); sound.haptic(18);
       }
-    } else if (isPreview) {
-      simCtx.outOfBounds = true;
-    } else if (b.x > WORLD_W + b.r * 2) {
-      b.state = 'DONE';
+    } else if (!(b.base === 'boomerang' && b.boomerangActive && b.boomerangAx < 0 && b.x <= WORLD_W + b.r * 4.5)) {
+      if (isPreview) {
+        simCtx.outOfBounds = true;
+      } else if (b.x > WORLD_W + b.r * 2) {
+        b.state = 'DONE';
+      }
     }
   }
 
@@ -1443,6 +1494,10 @@ export function stepPhysics(dt, callbacks = {}) {
           hasSplit: true,
           bounceCd: 0,
           bumperBounces: b.bumperBounces || 0,
+          boomerangActive: !!b.boomerangActive,
+          boomerangAx: b.boomerangAx || 0,
+          boomerangAy: b.boomerangAy || 0,
+          horseshoeScored: false,
           aboveRimHoopIdx: b.aboveRimHoopIdx !== undefined ? b.aboveRimHoopIdx : -1,
           hasApex: !!b.hasApex,
           apexX: b.apexX,
@@ -1583,6 +1638,10 @@ export function computeAimPreview(origin, vx, vy, ballSpec) {
     bounceCd: 0,
     aboveRimHoopIdx: -1,
     magnetLocked: false,
+    boomerangActive: false,
+    boomerangAx: 0,
+    boomerangAy: 0,
+    horseshoeScored: false,
     dropTriggered: false,
     portalCd: 0, boostCd: 0,
     tempGhost: false, tempSmasher: false,

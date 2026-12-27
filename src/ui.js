@@ -827,7 +827,7 @@ export function showDraftOverlay(kicker, title, offers, nextRound) {
       : '';
     const bodyHtml = offer.crimson
       ? `<div class="rr-lines"><div class="rr-plus">${offer.plus}</div><div class="rr-minus">${offer.minus}</div></div>`
-      : `${prevHtml}<div class="draft-desc">${offer.desc}</div>`;
+      : `<div class="draft-desc">${offer.desc}</div>${prevHtml}`;
     const badgeHtml = offer.badgeIcon
       ? `<span class="draft-icon-badge">${offer.badgeIcon}</span>`
       : '';
@@ -909,7 +909,7 @@ export function showRouteForkOverlay(kicker, title, forks, nextRound) {
       : '';
     const rewardBody = reward.crimson
       ? `<div class="rr-lines"><div class="rr-plus">${reward.plus}</div><div class="rr-minus">${reward.minus}</div></div>`
-      : `${rewardPrevHtml}<div class="fork-reward-desc">${reward.desc}</div>`;
+      : `<div class="fork-reward-desc">${reward.desc}</div>${rewardPrevHtml}`;
     const rewardBadgeHtml = reward.badgeIcon
       ? `<span class="fork-icon-badge">${reward.badgeIcon}</span>`
       : '';

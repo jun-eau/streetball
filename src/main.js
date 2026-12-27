@@ -256,13 +256,14 @@ function checkCombo(kind, id) {
     if (id === 'alley_oop' && (hasBall('super') || hasPlaystyle('pinball_wizard'))) return true;
     if (id === 'rainmaker' && (hasBall('ring') || hasBall('split') || hasBall('drop') || hasPlaystyle('ring_master'))) return true;
     if (id === 'bank_shot_pro' && (hasPerk('big_backboard') || hasPerk('sweet_spot') || hasPerk('tiny_rim') || hasPerk('swish_only'))) return true;
-    if (id === 'ring_master' && (hasBall('ring') || hasBall('split') || hasBall('magnet'))) return true;
+    if (id === 'ring_master' && (hasBall('ring') || hasBall('split') || hasBall('magnet') || hasBall('boomerang'))) return true;
     if (id === 'wall_rider' && hasBall('super')) return true;
     if (id === 'roof_shot' && (hasPlaystyle('pinball_wizard') || hasPerk('heavy_hitter'))) return true;
     if (id === 'pure_sniper' && (hasBall('magnet') || hasPerk('tiny_rim') || hasPerk('swish_only') || hasPerk('quick_fire'))) return true;
     if (id === 'gravity_slam' && (hasBall('drop') || hasPerk('heavy_hitter'))) return true;
   } else if (kind === 'perk') {
     if (id === 'heavy_hitter' && (hasBall('heavy') || hasPlaystyle('roof_shot') || hasPlaystyle('gravity_slam'))) return true;
+    if (id === 'long_sight' && hasBall('boomerang')) return true;
     if (id === 'quick_fire' && (hasPlaystyle('pure_sniper') || hasPerk('tiny_rim') || hasBall('magnet'))) return true;
     if (id === 'clutch_closer' && (hasPerk('extra_ball') || hasPerk('heavy_quota'))) return true;
     if (id === 'hot_hand' && (hasPlaystyle('pure_sniper') || hasPerk('quick_fire'))) return true;
@@ -278,9 +279,10 @@ function checkCombo(kind, id) {
     if (id === 'heavy' && hasPerk('heavy_hitter')) return true;
     if (id === 'dart' && (hasPlaystyle('bank_shot_pro') || hasPlaystyle('ring_master'))) return true;
     if (id === 'split' && (hasPlaystyle('ring_master') || hasBall('super') || hasBall('ring'))) return true;
-    if (id === 'magnet' && (hasPlaystyle('pure_sniper') || hasPerk('tiny_rim') || hasPlaystyle('ring_master'))) return true;
+    if (id === 'magnet' && (hasPlaystyle('pure_sniper') || hasRiskDownside('tiny_rim') || hasPlaystyle('ring_master'))) return true;
     if (id === 'drop' && (hasPlaystyle('rainmaker') || hasPlaystyle('gravity_slam'))) return true;
     if (id === 'straight' && (hasPlaystyle('bank_shot_pro') || hasPlaystyle('roof_shot') || hasPlaystyle('wall_rider') || hasPlaystyle('pinball_wizard') || hasPerk('sweet_spot') || hasPerk('big_backboard'))) return true;
+    if (id === 'boomerang' && (hasPlaystyle('ring_master') || hasPlaystyle('roof_shot') || hasPerk('long_sight'))) return true;
   } else if (kind === 'boost') {
     if (id === 'power_shot' && (hasPlaystyle('wall_rider') || hasBall('heavy'))) return true;
     if (id === 'double_fever' && hasPerk('overkill_bank')) return true;

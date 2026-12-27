@@ -13,10 +13,11 @@ export const BASE_BALLS = {
   split:    { id: 'split',    name: 'Split Ball',  icon: '💠', color: '#38BDF8', radius: 17,   desc: 'Splits into 2 balls right at its peak.',                                 superName: 'Triple Split',    superDesc: 'Splits into 3 balls right at its peak!' },
   magnet:   { id: 'magnet',   name: 'Magnet Ball', icon: '🧲', color: '#FDE047', radius: 17,   desc: 'Locks onto the hoop at its peak and curves straight to the rim.',        superName: 'Super Magnet',    superDesc: 'Stronger hoop lock + x1.5 on clean Swish!' },
   drop:     { id: 'drop',     name: 'Drop Ball',     icon: '⚓', color: '#38BDF8', radius: 17,   desc: 'Stops horizontally at its peak and drops straight down.',                   superName: 'Meteor Drop',     superDesc: 'Faster plunge, smashes obstacles below & scores x2!' },
-  straight: { id: 'straight', name: 'Straight-Shot', icon: '🏹', color: '#A3E635', radius: 15.5, desc: 'Zero-gravity line drive; ignores wind. +3 base pts on makes & x1.5 on any bank or bounce make.',     superName: 'Railgun',         superDesc: 'Keeps +3 base; smashes Glass & Blockers at full speed + x2 on any bank or bounce make!' }
+  straight: { id: 'straight', name: 'Straight-Shot', icon: '🏹', color: '#A3E635', radius: 15.5, desc: 'Zero-gravity line drive; ignores wind. +3 base pts on makes & x1.5 on any bank or bounce make.',     superName: 'Railgun',         superDesc: 'Keeps +3 base; smashes Glass & Blockers at full speed + x2 on any bank or bounce make!' },
+  boomerang: { id: 'boomerang', name: 'Boomerang', icon: '🪃', color: '#FB7185', radius: 17, desc: 'Ignores wind & curves strongly toward the hoop after its peak.', superName: 'Horseshoe', superDesc: 'Ringer! Hitting either side of the rim counts as a make!' }
 };
 
-export const SPECIAL_BALL_IDS = ['heavy', 'super', 'ghost', 'ring', 'dart', 'split', 'magnet', 'drop', 'straight'];
+export const SPECIAL_BALL_IDS = ['heavy', 'super', 'ghost', 'ring', 'dart', 'split', 'magnet', 'drop', 'straight', 'boomerang'];
 
 export const PLAYSTYLES = [
   {
@@ -94,9 +95,9 @@ export const PLAYSTYLES = [
     name: 'Ring Master',
     icon: '🔔',
     levels: [
-      'Guarantees a starting Ring on every court; Swishes spawn a Ring at your shot peak (all Rings x2.5+).',
-      'Any make spawns a Ring at your shot peak; all Rings x3.',
-      'All Rings x4 & stay active for every ball in Split shots.'
+      'Guarantees a wider starting Ring every court; Swishes spawn a Ring (+3 base, x2.5+, stacks to x16).',
+      'Any make spawns a Ring (up to 3 active); +5 base & x3+ per Ring (stacks to x32).',
+      'Rings never vanish all round (up to 4 spawned); +8 base & x4 per Ring (stacks to x64).'
     ]
   },
   {
@@ -121,7 +122,7 @@ export const CORE_PERKS = [
   { id: 'hot_hand',      maxStacks: 1, incompatibleWith: [],            gold: false, name: 'Hot Hand',      icon: '🖐️', desc: 'Consecutive makes (2+) stack +0.2x multiplier per shot (max x3.0) until a miss.' },
   { id: 'big_backboard', maxStacks: 2, incompatibleWith: [],            gold: false, name: 'Big Backboard', icon: '📐', desc: 'Backboard grows +40% taller (stacks to +80%).' },
   { id: 'sweet_spot',    maxStacks: 1, incompatibleWith: [],            gold: true,  name: 'Sweet Spot',    icon: '📌', desc: 'Hitting the front of the backboard banks straight into the center of the hoop!' },
-  { id: 'overkill_bank', maxStacks: 2, incompatibleWith: [],            gold: true,  name: 'Overkill Bank', icon: '🏦', desc: 'Excess points carry into next round (30% cap). Stack 2: +15% per unused ball (50% cap).' }
+  { id: 'overkill_bank', maxStacks: 2, incompatibleWith: [],            gold: true,  name: 'Overkill Bank', icon: '🏦', desc: 'Carry excess pts to next round (max 30% of next goal). Stack 2: Unused balls boost carryover +15% each (max 50% of next goal).' }
 ];
 
 export const RISK_REWARDS = [

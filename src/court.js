@@ -1313,6 +1313,7 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
   const toys = run.activeToys;
   const rmLvl = getPlaystyleLevel('ring_master');
   const ringMult = rmLvl === 3 ? 4 : (rmLvl === 2 ? 3 : (rmLvl === 1 ? 2.5 : 2));
+  const ringRad = rmLvl > 0 ? BALL_R * 2.15 : BALL_R * 1.75;
   const deadWalls = hasBossCounter('dead_walls');
 
   if (!deadWalls && (toys.includes('roof') || hasBoost('bouncy_roof') || hasPlaystyle('roof_shot'))) {
@@ -1321,14 +1322,14 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
   }
   if (toys.includes('ring')) {
     const z = claimZone(['high', 'mid']);
-    rings.push({ x: z.x, y: z.y, r: BALL_R * 1.75, hit: false, phase: 0, mult: ringMult });
+    rings.push({ x: z.x, y: z.y, r: ringRad, hit: false, phase: 0, mult: ringMult });
   }
   if (hasPlaystyle('ring_master') && rings.length === 0) {
     const z = claimZone(['high', 'mid']);
-    rings.push({ x: z.x, y: z.y, r: BALL_R * 1.75, hit: false, phase: 0, mult: ringMult });
+    rings.push({ x: z.x, y: z.y, r: ringRad, hit: false, phase: 0, mult: ringMult });
   }
   if (hasTwist('DOUBLE RINGS')) {
-    rings.push({ x: WORLD_W * 0.44, y: Math.max(RAINMAKER_Y + 55, mainHoopY - 12), r: BALL_R * 1.7, hit: false, phase: 1.5, mult: ringMult });
+    rings.push({ x: WORLD_W * 0.44, y: Math.max(RAINMAKER_Y + 55, mainHoopY - 12), r: rmLvl > 0 ? ringRad : BALL_R * 1.7, hit: false, phase: 1.5, mult: ringMult });
   }
   if (toys.includes('pad') || hasTwist('BOUNCY FLOOR') || hasPlaystyle('alley_oop')) {
     const fullFloor = hasTwist('BOUNCY FLOOR') || hasPlaystyle('alley_oop');
@@ -1603,6 +1604,10 @@ export function pickBallSpawn(isSolvableFn = () => true) {
     phasedCount: 0,
     usedPortal: false,
     magnetLocked: false,
+    boomerangActive: false,
+    boomerangAx: 0,
+    boomerangAy: 0,
+    horseshoeScored: false,
     dropTriggered: false,
     hasApex: false,
     apexX: 0,
@@ -2520,6 +2525,7 @@ function getRibbonColor(b, isOnFireRun) {
   if (b.base === 'magnet') return '#FDE047';
   if (b.base === 'drop') return '#0EA5E9';
   if (b.base === 'straight') return '#A3E635';
+  if (b.base === 'boomerang') return '#FB7185';
   if (b.base === 'ring') return '#FACC15';
   if (b.base === 'ghost' || b.tempGhost) return '#C4B5FD';
   return '#F97316';
@@ -2718,6 +2724,12 @@ function drawSingleBall(ctx, b) {
     ctx.beginPath(); ctx.arc(r * 0.38, r * 0.38, r * 1.05, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = 'rgba(163, 230, 53, 0.22)';
     ctx.beginPath(); ctx.arc(-r * 0.32, -r * 0.34, r * 0.66, 0, Math.PI * 2); ctx.fill();
+  } else if (b.base === 'boomerang') {
+    ctx.fillStyle = '#FB7185'; ctx.fillRect(-r, -r, r * 2, r * 2);
+    ctx.fillStyle = '#BE123C';
+    ctx.beginPath(); ctx.arc(r * 0.42, r * 0.42, r * 1.05, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255, 228, 230, 0.42)';
+    ctx.beginPath(); ctx.arc(-r * 0.32, -r * 0.34, r * 0.68, 0, Math.PI * 2); ctx.fill();
   } else {
     // standard: vibrant orange + dark bottom-right cel shadow + warm upper-left crescent
     ctx.fillStyle = '#F26A1B'; ctx.fillRect(-r, -r, r * 2, r * 2);
@@ -2788,6 +2800,23 @@ function drawSingleBall(ctx, b) {
       ctx.beginPath();
       ctx.moveTo(-r * 0.12, -r * 0.44); ctx.lineTo(r * 0.34, 0); ctx.lineTo(-r * 0.12, r * 0.44);
       ctx.stroke();
+    } else if (b.base === 'boomerang') {
+      // Curved boomerang chevron motif (+ golden horseshoe U-accent on Super)
+      ctx.strokeStyle = isSuper ? '#FEF08A' : '#FFFFFF';
+      ctx.lineWidth = Math.max(2.6, r * 0.18);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.44, -r * 0.34);
+      ctx.quadraticCurveTo(r * 0.42, 0, -r * 0.36, r * 0.40);
+      ctx.stroke();
+      if (isSuper) {
+        ctx.strokeStyle = '#FACC15';
+        ctx.lineWidth = Math.max(2.0, r * 0.12);
+        ctx.beginPath();
+        ctx.arc(0, r * 0.04, r * 0.56, Math.PI * 0.15, Math.PI * 0.85, false);
+        ctx.stroke();
+      }
     } else if (b.base === 'split') {
       // Crisp inner split-seam divider
       ctx.strokeStyle = '#0369A1'; ctx.lineWidth = Math.max(2.4, r * 0.14);
