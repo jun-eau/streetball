@@ -428,14 +428,13 @@ export function showStatusPill(text, duration = 0) {
   }
 }
 
-export function showCourtToast(biome, isHighStakes = false) {
+export function showCourtToast(biome) {
   if (!courtToastEl || !biome) return;
   if (courtToastTimeout) {
     clearTimeout(courtToastTimeout);
     courtToastTimeout = null;
   }
-  const kickerHtml = isHighStakes ? '<span class="toast-kicker">HIGH-STAKES · +20% GOALS</span>' : '';
-  courtToastEl.innerHTML = `${kickerHtml}<span class="toast-biome">${biome.name.toUpperCase()}</span>`;
+  courtToastEl.innerHTML = `<span class="toast-biome">${biome.name.toUpperCase()}</span>`;
   courtToastEl.style.setProperty('--toast-accent', biome.accent || '#F97316');
   courtToastEl.classList.remove('visible');
   void courtToastEl.offsetWidth;
@@ -451,7 +450,7 @@ function renderBuildSheet() {
   const run = state.run;
   const b = BIOMES[run.biomeIdx];
   const roundLabel = formatRoundLabel(run);
-  buildSubtitleEl.textContent = `${b.name} · ${roundLabel}${run.courtIsHighStakes ? ' · HIGH-STAKES' : ''}`;
+  buildSubtitleEl.textContent = `${b.name} · ${roundLabel}`;
 
   const sections = [];
 
@@ -626,16 +625,23 @@ function renderRecapSheet() {
   }
 
   recapTitleEl.textContent = `ROUND ${recap.roundNum} RECAP`;
-  recapSubtitleEl.textContent = `${recap.biome || 'Court'}${recap.isHighStakes ? ' · HIGH-STAKES' : ''}`;
+  recapSubtitleEl.textContent = `${recap.biome || 'Court'}`;
 
-  const carryNote = recap.startCarryover > 0 ? ` · +${fmtNum(recap.startCarryover)} carried` : '';
-  const metaLabel = recap.cleared ? `CLEARED${carryNote}` : `MISSED${carryNote}`;
+  const metaLabel = recap.cleared ? 'CLEARED' : 'MISSED';
   let html = `
     <div class="recap-summary-bar">
       <div class="recap-summary-score">${fmtNum(recap.endScore)} / ${fmtNum(recap.targetScore)}</div>
       <div class="recap-summary-meta${recap.cleared ? '' : ' missed'}">${metaLabel}</div>
     </div>
     <div class="recap-shots-list">`;
+
+  if (recap.startCarryover > 0) {
+    html += `
+      <div class="recap-carry-row">
+        <span class="recap-carry-label">🏦 Starting Score <span class="recap-carry-sub">(from R${Math.max(1, recap.roundNum - 1)})</span></span>
+        <span class="recap-carry-pts">+${fmtNum(recap.startCarryover)}</span>
+      </div>`;
+  }
 
   recap.shots.forEach((s, idx) => {
     const bDef = BASE_BALLS[s.ball];
@@ -1035,7 +1041,6 @@ export function showRouteForkOverlay(kicker, title, forks, nextRound) {
 
   forks.forEach((fork) => {
     const b = BIOMES[fork.biomeIdx];
-    const isHigh = fork.tier === 'high';
     const reward = fork.reward;
     const lblCls = reward.kind === 'boost' ? ' boost' : (reward.crimson ? ' crimson' : (reward.gold || reward.kind === 'playstyle' ? ' gold' : ''));
     const rewardPrevPrefix = reward.prevLabel || `Now (LV.${reward.prevLevel || 1})`;
@@ -1054,12 +1059,15 @@ export function showRouteForkOverlay(kicker, title, forks, nextRound) {
     }).join('');
 
     const card = document.createElement('button');
-    card.className = `fork-card${isHigh ? ' high-stakes' : ''}`;
+    card.className = 'fork-card';
+    card.style.setProperty('--fork-banner', b.banner);
+    card.style.setProperty('--fork-accent', b.accent);
+    card.style.setProperty('--fork-bg-top', b.sky[1] || b.sky[0]);
+    card.style.setProperty('--fork-bg-bot', b.sky[0]);
     card.innerHTML = `
       <div class="fork-top">
-        <div class="fork-biome-pill" style="background:${b.banner}">${b.name}</div>
-        <div class="fork-court-name">${isHigh ? 'HIGH-STAKES' : 'STANDARD'}</div>
-        <div class="fork-goal-sub${isHigh ? ' stakes' : ''}">${isHigh ? '+20% GOALS · 3R' : 'Normal Goals · 3 Rounds'}</div>
+        <div class="fork-court-name">${b.name}</div>
+        <div class="fork-goal-sub">3 ROUNDS</div>
         <div class="fork-obstacles">${obstaclesHtml}</div>
       </div>
       <div class="fork-bottom">
@@ -1094,15 +1102,33 @@ export function showRouteForkOverlay(kicker, title, forks, nextRound) {
     forkGrid.appendChild(card);
   });
 
+  const rerollBtn = document.createElement('button');
+  rerollBtn.type = 'button';
+  rerollBtn.className = 'draft-reroll-btn';
+  if (hasRiskDownside('no_mulligans')) {
+    rerollBtn.textContent = '🎲 NO MULLIGANS';
+    rerollBtn.classList.add('locked-risk');
+    rerollBtn.disabled = true;
+  } else if (!state.run.draftRerolled) {
+    rerollBtn.textContent = '🎲 REROLL';
+    rerollBtn.addEventListener('click', () => {
+      sound.unlock();
+      if (uiHandlers.onRerollFork) uiHandlers.onRerollFork(kicker, title, forks, nextRound);
+    });
+  } else {
+    rerollBtn.textContent = 'REROLLED';
+    rerollBtn.disabled = true;
+  }
+
+  const actionsRow = document.createElement('div');
+  actionsRow.className = 'draft-actions-row';
+  actionsRow.appendChild(rerollBtn);
+  const recapBtn = createRecapTriggerBtn();
+  if (recapBtn) actionsRow.appendChild(recapBtn);
+
   draftContentEl.innerHTML = '';
   draftContentEl.appendChild(forkGrid);
-  const recapBtn = createRecapTriggerBtn();
-  if (recapBtn) {
-    const recapWrap = document.createElement('div');
-    recapWrap.className = 'fork-recap-wrap';
-    recapWrap.appendChild(recapBtn);
-    draftContentEl.appendChild(recapWrap);
-  }
+  draftContentEl.appendChild(actionsRow);
   draftOverlay.classList.add('visible');
 }
 

@@ -4,7 +4,7 @@
  * ========================================================================= */
 
 const STORAGE_KEY = 'streetball_run_logs_v1';
-const LOG_VERSION = 'V7.0.2';
+const LOG_VERSION = 'V7.1';
 const MAX_COMPLETED_RUNS = 5;
 
 let currentRun = null;
@@ -186,20 +186,25 @@ export function logDraftPicked(card) {
   persist();
 }
 
-export function logForkOffered(options) {
+export function logForkOffered(options, isReroll = false) {
   const rd = getActiveRound();
   if (!rd) return;
-  rd.fork = {
-    options: Array.isArray(options)
-      ? options.map(o => ({
-        isHighStakes: !!o.isHighStakes,
-        biome: o.biome || '',
-        toys: Array.isArray(o.toys) ? [...o.toys] : [],
-        rewardName: o.rewardName || ''
-      }))
-      : [],
-    pickedIndex: null
-  };
+  const mapped = Array.isArray(options)
+    ? options.map(o => ({
+      biome: o.biome || '',
+      toys: Array.isArray(o.toys) ? [...o.toys] : [],
+      rewardName: o.rewardName || ''
+    }))
+    : [];
+  if (!rd.fork) {
+    rd.fork = { options: [], rerolled: false, rerollOptions: null, pickedIndex: null };
+  }
+  if (isReroll) {
+    rd.fork.rerolled = true;
+    rd.fork.rerollOptions = mapped;
+  } else {
+    rd.fork.options = mapped;
+  }
   persist();
 }
 

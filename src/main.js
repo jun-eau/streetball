@@ -371,7 +371,7 @@ function generatePlaystyleOffer(excludeKeys = new Set()) {
   };
 }
 
-function generateBallOrSuperOffer(excludeKeys = new Set()) {
+function generateBallOrSuperOffer(excludeKeys = new Set(), preferSuper = false) {
   const superCandidates = [];
   if (run.roundNum >= 6) {
     const uniqueOwned = [...new Set(run.persistentRack.filter(id => id !== 'standard'))];
@@ -432,7 +432,8 @@ function generateBallOrSuperOffer(excludeKeys = new Set()) {
     };
   };
 
-  if (run.roundNum >= 6 && superCandidates.length > 0 && (newBallCandidates.length === 0 || Math.random() < 0.48)) {
+  const superChance = preferSuper ? 0.80 : 0.48;
+  if (run.roundNum >= 6 && superCandidates.length > 0 && (newBallCandidates.length === 0 || Math.random() < superChance)) {
     return mkSuperOffer(superCandidates[Math.floor(Math.random() * superCandidates.length)]);
   }
   if (newBallCandidates.length > 0) {
@@ -484,8 +485,8 @@ function generateCleanseOffer(excludeKeys = new Set()) {
   };
 }
 
-function generateCorePerkOffer(excludeKeys = new Set()) {
-  const pool = CORE_PERKS.filter(p => isPerkEligible(p) && !excludeKeys.has('perk:' + p.id));
+function generateCorePerkOffer(excludeKeys = new Set(), goldOnly = false) {
+  const pool = CORE_PERKS.filter(p => (!goldOnly || p.gold) && isPerkEligible(p) && !excludeKeys.has('perk:' + p.id));
   if (!pool.length) return null;
   const pick = pool[Math.floor(Math.random() * pool.length)];
   return {
@@ -662,31 +663,36 @@ function isToyAllowed(t) {
   return true;
 }
 
-function rollStandardToys() {
+function rollCourtToys(nextRound, avoidSig = '') {
   const lightPool = ['ring', 'bumpers', 'pad', 'roof', 'wind', 'glass'].filter(isToyAllowed);
-  let avail = lightPool.filter(t => (run.toyCooldowns[t] || 0) <= 0);
-  if (avail.length < 1) avail = [...lightPool];
-  return [avail[Math.floor(Math.random() * avail.length)]];
-}
+  const latePool = nextRound > 3 ? ['blocker', 'glass', 'lowg', 'portals', 'boost'].filter(isToyAllowed) : [];
+  const allPool = [...new Set([...lightPool, ...latePool])];
+  if (allPool.length === 0) return ['ring'];
 
-function rollHighStakesToys(nextRound) {
-  const lightPool = ['ring', 'bumpers', 'pad', 'roof', 'wind', 'glass'].filter(isToyAllowed);
-  const latePool = ['blocker', 'glass', 'lowg', 'portals', 'boost'].filter(isToyAllowed);
+  const rollOnce = () => {
+    let firstPool = allPool.filter(t => (run.toyCooldowns[t] || 0) <= 0);
+    if (firstPool.length === 0) firstPool = [...allPool];
+    const first = firstPool[Math.floor(Math.random() * firstPool.length)];
+    const toys = [first];
 
-  let lateAvail = latePool.filter(t => (run.toyCooldowns[t] || 0) <= 0);
-  if (lateAvail.length < 1) lateAvail = [...latePool];
-  lateAvail.sort(() => Math.random() - 0.5);
+    const addSecondChance = nextRound >= 4 ? 0.65 : 0.55;
+    if (Math.random() < addSecondChance) {
+      const compat = allPool.filter(t => t !== first && areToysCompatible(first, t));
+      let secondPool = compat.filter(t => (run.toyCooldowns[t] || 0) <= 0);
+      if (secondPool.length === 0) secondPool = compat;
+      if (secondPool.length > 0) toys.push(secondPool[Math.floor(Math.random() * secondPool.length)]);
+    }
+    return toys;
+  };
 
-  const first = lateAvail[0];
-  const toys = [first];
-  const secondPool = [...lightPool, ...latePool].filter(t => t !== first && areToysCompatible(first, t));
-  let secondAvail = secondPool.filter(t => (run.toyCooldowns[t] || 0) <= 0);
-  if (secondAvail.length < 1) secondAvail = secondPool;
-
-  if (nextRound >= 5 || Math.random() < 0.65) {
-    if (secondAvail.length > 0) toys.push(secondAvail[Math.floor(Math.random() * secondAvail.length)]);
+  let picked = rollOnce();
+  if (avoidSig) {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      if (picked.slice().sort().join(',') !== avoidSig) break;
+      picked = rollOnce();
+    }
   }
-  return toys;
+  return picked;
 }
 
 function pickSecondaryToy(baseToys, roundNum) {
@@ -701,25 +707,59 @@ function pickSecondaryToy(baseToys, roundNum) {
   return pickFrom[Math.floor(Math.random() * pickFrom.length)];
 }
 
-function generateStandardReward() {
-  const r = Math.random();
-  const primary = r < 0.34 ? generateCorePerkOffer() : (r < 0.68 ? generateBallOrSuperOffer() : generateBoostOffer());
-  return primary || generateBoostOffer() || generateBallOrSuperOffer() || generateCorePerkOffer();
+function generateForkReward(excludeKeys = new Set(), avoidCat = null) {
+  const cats = [
+    { id: 'playstyle', matchCat: 'playstyle', w: 0.34, fn: () => generatePlaystyleOffer(excludeKeys) },
+    { id: 'ball',      matchCat: 'ball',      w: 0.30, fn: () => generateBallOrSuperOffer(excludeKeys, true) },
+    { id: 'risk',      matchCat: 'risk',      w: 0.20, fn: () => {
+      if (run.roundNum >= 8 && Math.random() < 0.45) {
+        const cleanse = generateCleanseOffer(excludeKeys);
+        if (cleanse) return cleanse;
+      }
+      return generateRiskRewardOffer(excludeKeys);
+    }},
+    { id: 'gold_perk', matchCat: 'perk',      w: 0.16, fn: () => generateCorePerkOffer(excludeKeys, true) }
+  ];
+
+  const tryRoll = (skipMatchCat) => {
+    const exhausted = new Set();
+    while (true) {
+      const avail = cats.filter(c => !exhausted.has(c.id) && (!skipMatchCat || c.matchCat !== skipMatchCat));
+      if (avail.length === 0) return null;
+      const totalW = avail.reduce((s, c) => s + c.w, 0);
+      let r = Math.random() * totalW;
+      let chosen = avail[0];
+      for (let i = 0; i < avail.length; i++) {
+        r -= avail[i].w;
+        if (r <= 0) { chosen = avail[i]; break; }
+      }
+      const offer = chosen.fn();
+      if (offer) return offer;
+      exhausted.add(chosen.id);
+    }
+  };
+
+  return (avoidCat ? tryRoll(avoidCat) : null)
+    || tryRoll(null)
+    || generateBallOrSuperOffer(excludeKeys, true)
+    || generatePlaystyleOffer(excludeKeys)
+    || generateCorePerkOffer(excludeKeys, false)
+    || generateBoostOffer(excludeKeys);
 }
 
-function generateHighStakesReward(excludeKeys = new Set()) {
-  if (run.roundNum >= 8 && Math.random() < 0.32) {
-    const cleanse = generateCleanseOffer(excludeKeys);
-    if (cleanse) return cleanse;
-    return generateBallOrSuperOffer(excludeKeys) || generateBoostOffer(excludeKeys);
-  }
-  if (Math.random() < 0.58) {
-    const ps = generatePlaystyleOffer(excludeKeys);
-    if (ps) return ps;
-  }
-  const rr = generateRiskRewardOffer(excludeKeys);
-  if (rr) return rr;
-  return generatePlaystyleOffer(excludeKeys) || generateBoostOffer(excludeKeys) || generateBallOrSuperOffer(excludeKeys);
+function rollRouteForks(nextRound, excludeKeys = new Set()) {
+  const bIdx1 = drawBiomeFromBag(-1);
+  const bIdx2 = drawBiomeFromBag(bIdx1);
+  const toys1 = rollCourtToys(nextRound);
+  const toys2 = rollCourtToys(nextRound, toys1.slice().sort().join(','));
+  const reward1 = generateForkReward(excludeKeys, null);
+  const forkExclude = new Set(excludeKeys);
+  if (reward1 && reward1.offerKey) forkExclude.add(reward1.offerKey);
+  const reward2 = generateForkReward(forkExclude, reward1 ? reward1.category : null);
+  return [
+    { biomeIdx: bIdx1, otherBiomeIdx: bIdx2, toys: toys1, reward: reward1 },
+    { biomeIdx: bIdx2, otherBiomeIdx: bIdx1, toys: toys2, reward: reward2 }
+  ];
 }
 
 function tickBoostsAndCooldowns() {
@@ -797,7 +837,7 @@ function triggerRoundClear() {
   run.phase = 'DRAFT';
 
   const bonusTxt = rackBonus > 0 ? ` • +${rackBonus} RACK BONUS` : '';
-  const carryTxt = run.carryoverPts > 0 ? ` • +${run.carryoverPts} CARRIED` : '';
+  const carryTxt = run.carryoverPts > 0 ? ` • +${run.carryoverPts} BANKED` : '';
   const kicker = `ROUND ${run.roundNum} CLEARED${bonusTxt}${carryTxt}`;
 
   const isRouteFork = (run.roundNum % 3 === 0);
@@ -809,33 +849,13 @@ function triggerRoundClear() {
     logDraftOffered(hand, false);
     showDraftOverlay(kicker, 'PICK 1 UPGRADE', hand, nextRound);
   } else {
-    const bIdx1 = drawBiomeFromBag(-1);
-    const bIdx2 = drawBiomeFromBag(bIdx1);
-    const standardReward = generateStandardReward();
-    const forkExclude = new Set(standardReward && standardReward.offerKey ? [standardReward.offerKey] : []);
-    const standardFork = {
-      tier: 'standard',
-      biomeIdx: bIdx1,
-      otherBiomeIdx: bIdx2,
-      toys: rollStandardToys(),
-      targetMult: 1,
-      reward: standardReward
-    };
-    const highStakesFork = {
-      tier: 'high',
-      biomeIdx: bIdx2,
-      otherBiomeIdx: bIdx1,
-      toys: rollHighStakesToys(nextRound),
-      targetMult: 1.20,
-      reward: generateHighStakesReward(forkExclude)
-    };
-    lastOfferedForks = [standardFork, highStakesFork];
+    run.draftRerolled = false;
+    lastOfferedForks = rollRouteForks(nextRound, new Set());
     logForkOffered(lastOfferedForks.map(f => ({
-      isHighStakes: f.tier === 'high',
       biome: BIOMES[f.biomeIdx]?.name || `Biome ${f.biomeIdx}`,
       toys: f.toys,
       rewardName: f.reward?.name || ''
-    })));
+    })), false);
     showRouteForkOverlay(kicker, 'NEXT COURT', lastOfferedForks, nextRound);
   }
 }
@@ -946,20 +966,41 @@ initUI({
     logForkPicked(lastOfferedForks.indexOf(fork));
     fork.reward.apply();
     if (!run.biomeBag.includes(fork.otherBiomeIdx)) run.biomeBag.push(fork.otherBiomeIdx);
-    advanceToNextRound(nextRound, fork.biomeIdx, fork.toys, fork.targetMult || 1, fork.tier === 'high');
+    advanceToNextRound(nextRound, fork.biomeIdx, fork.toys, 1, false);
+  },
+  onRerollFork: (kicker, title, oldForks, nextRound) => {
+    if (run.draftRerolled || hasRiskDownside('no_mulligans')) return;
+    run.draftRerolled = true;
+    sound.playReroll();
+    sound.haptic([12, 20, 12]);
+    if (Array.isArray(oldForks)) {
+      oldForks.forEach((f) => {
+        if (f && typeof f.biomeIdx === 'number' && !run.biomeBag.includes(f.biomeIdx)) {
+          run.biomeBag.push(f.biomeIdx);
+        }
+      });
+    }
+    const discardKeys = new Set((oldForks || []).map(f => f && f.reward && f.reward.offerKey).filter(Boolean));
+    lastOfferedForks = rollRouteForks(nextRound, discardKeys);
+    logForkOffered(lastOfferedForks.map(f => ({
+      biome: BIOMES[f.biomeIdx]?.name || `Biome ${f.biomeIdx}`,
+      toys: f.toys,
+      rewardName: f.reward?.name || ''
+    })), true);
+    showRouteForkOverlay(kicker, title, lastOfferedForks, nextRound);
   },
   onSwapRoute: (slotIdx, fork, nextRound) => {
     logForkPicked(lastOfferedForks.indexOf(fork));
     run.playstyles[slotIdx] = { id: fork.reward.playstyleId, level: fork.reward.startLevel || (run.overtime ? 2 : 1) };
     if (!run.biomeBag.includes(fork.otherBiomeIdx)) run.biomeBag.push(fork.otherBiomeIdx);
-    advanceToNextRound(nextRound, fork.biomeIdx, fork.toys, fork.targetMult || 1, fork.tier === 'high');
+    advanceToNextRound(nextRound, fork.biomeIdx, fork.toys, 1, false);
   },
   onSwapBallRoute: (oldBallId, fork, nextRound) => {
     logForkPicked(lastOfferedForks.indexOf(fork));
     const idx = run.persistentRack.indexOf(oldBallId);
     if (idx !== -1) run.persistentRack[idx] = fork.reward.ballId;
     if (!run.biomeBag.includes(fork.otherBiomeIdx)) run.biomeBag.push(fork.otherBiomeIdx);
-    advanceToNextRound(nextRound, fork.biomeIdx, fork.toys, fork.targetMult || 1, fork.tier === 'high');
+    advanceToNextRound(nextRound, fork.biomeIdx, fork.toys, 1, false);
   },
   onRestart: () => {
     startNewRun();
@@ -970,7 +1011,7 @@ initUI({
     run.courtIsHighStakes = false;
     run.draftRerolled = false;
     if (!hasPerk('overkill_bank')) run.carryoverPts = 0;
-    const toys = rollStandardToys();
+    const toys = rollCourtToys(16);
     const nextBiome = drawBiomeFromBag(-1);
     advanceToNextRound(16, nextBiome, toys, 1, false);
   },

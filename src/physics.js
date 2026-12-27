@@ -783,7 +783,7 @@ function handleBallScored(ball, hoop, callbacks) {
   if (hasPerk('full_arsenal')) {
     const uniqueSpecials = new Set(run.persistentRack.filter(id => id !== 'standard')).size;
     const uniqueSupers = Object.keys(run.superBalls).filter(id => run.superBalls[id]).length;
-    const arsenalPts = (uniqueSpecials + uniqueSupers) * 3;
+    const arsenalPts = uniqueSpecials + uniqueSupers;
     if (arsenalPts > 0) {
       base += arsenalPts;
       tags.push({ text: `ARSENAL +${arsenalPts}`, color: '#FDE047' });

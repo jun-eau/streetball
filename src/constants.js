@@ -123,7 +123,7 @@ export const CORE_PERKS = [
   { id: 'big_backboard', maxStacks: 2, incompatibleWith: [],            gold: false, name: 'Big Backboard', icon: '📐', desc: 'Backboard grows +40% taller (stacks to +80%).' },
   { id: 'sweet_spot',    maxStacks: 1, incompatibleWith: [],            gold: true,  name: 'Sweet Spot',    icon: '📌', desc: 'Hitting the front of the backboard banks straight into the center of the hoop!' },
   { id: 'overkill_bank', maxStacks: 2, incompatibleWith: [],            gold: true,  name: 'Overkill Bank', icon: '🏦', desc: 'Carry excess pts to next round (max 30% of next goal). Stack 2: Unused balls boost carryover +15% each (max 50% of next goal).' },
-  { id: 'full_arsenal',  maxStacks: 1, incompatibleWith: [],            gold: true,  name: 'Full Arsenal',  icon: '🧰', desc: '+3 Base Score per unique Special Ball in your rack (+3 more per Super Ball unlocked).' }
+  { id: 'full_arsenal',  maxStacks: 1, incompatibleWith: [],            gold: true,  name: 'Full Arsenal',  icon: '🧰', desc: '+1 Base Score per unique Special Ball in your rack (+1 more per Super Ball unlocked).' }
 ];
 
 export const RISK_REWARDS = [

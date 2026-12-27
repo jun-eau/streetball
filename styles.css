@@ -839,8 +839,9 @@ html, body {
   min-width: 0;
   border-radius: 19px;
   overflow: hidden;
-  border: 1.5px solid rgba(255, 255, 255, 0.2);
-  background: linear-gradient(180deg, rgba(24, 32, 58, 0.97), rgba(12, 17, 34, 0.99));
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  border-color: color-mix(in srgb, var(--fork-accent, #94A3B8) 65%, transparent);
+  background: linear-gradient(180deg, var(--fork-bg-top, rgba(24, 32, 58, 0.97)), var(--fork-bg-bot, rgba(12, 17, 34, 0.99)));
   padding: 0;
   text-align: left;
   cursor: pointer;
@@ -856,47 +857,21 @@ html, body {
   transform: scale(0.97);
 }
 
-.fork-card.high-stakes {
-  border-color: rgba(245, 158, 11, 0.85);
-  background: linear-gradient(180deg, rgba(58, 22, 28, 0.97), rgba(18, 13, 30, 0.99));
-}
-
 .fork-top {
   padding: 12px 11px 11px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
-  background: linear-gradient(180deg, rgba(30, 41, 68, 0.92), rgba(19, 27, 48, 0.95));
-}
-
-.fork-card.high-stakes .fork-top {
-  background: linear-gradient(180deg, rgba(72, 20, 28, 0.95), rgba(38, 16, 26, 0.96));
-  border-bottom-color: rgba(245, 158, 11, 0.34);
-}
-
-.fork-biome-pill {
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
-  padding: 2px 7px;
-  border-radius: 999px;
-  font-size: 9.5px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: #FFFFFF;
-  margin-bottom: 6px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+  border-bottom: 1.5px solid rgba(255, 255, 255, 0.2);
+  border-bottom-color: color-mix(in srgb, var(--fork-accent, #94A3B8) 45%, transparent);
+  background: var(--fork-banner, linear-gradient(135deg, #1E293B, #0F172A));
 }
 
 .fork-court-name {
-  font-size: 16px;
+  font-size: 15.5px;
   font-weight: 900;
   color: #FFFFFF;
   margin: 0 0 3px;
-  line-height: 1.1;
+  line-height: 1.12;
   letter-spacing: -0.01em;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
 }
 
 .fork-goal-sub {
@@ -904,17 +879,10 @@ html, body {
   align-items: center;
   font-size: 10px;
   font-weight: 800;
-  letter-spacing: 0.04em;
-  color: rgba(255, 255, 255, 0.65);
-  margin-bottom: 7px;
-}
-
-.fork-goal-sub.stakes {
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: linear-gradient(135deg, rgba(239, 68, 68, 0.9), rgba(217, 119, 6, 0.9));
-  color: #FEF9C3;
   letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.8);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+  margin-bottom: 7px;
 }
 
 .fork-obstacles {
@@ -1677,14 +1645,8 @@ html, body {
     padding: 11px 10px 10px;
   }
 
-  .fork-biome-pill {
-    font-size: 8.5px;
-    letter-spacing: 0.02em;
-    padding: 3px 6px;
-  }
-
   .fork-court-name {
-    font-size: 14px;
+    font-size: 13.5px;
   }
 
   .fork-obstacle {
@@ -1890,6 +1852,37 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 7px;
+}
+
+.recap-carry-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  background: rgba(58, 44, 16, 0.42);
+  border: 1px solid rgba(250, 204, 21, 0.44);
+}
+
+.recap-carry-label {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #FEF08A;
+}
+
+.recap-carry-sub {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: rgba(254, 240, 138, 0.65);
+}
+
+.recap-carry-pts {
+  font-size: 12px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: #FDE047;
+  white-space: nowrap;
 }
 
 .recap-shot-row {
