@@ -475,7 +475,7 @@ function generateCleanseOffer(excludeKeys = new Set()) {
     category: 'risk',
     offerKey: 'cleanse:' + pick.id,
     gold: true,
-    icon: '✨',
+    icon: '🧼',
     tag: 'CLEANSE RISK',
     name: `Cleanse ${pick.name}`,
     desc: `Erase "${pick.minus.replace(/^- /, '')}" permanently!`,

@@ -19,7 +19,7 @@ import {
 } from './constants.js';
 import { state, isOnFire, isSuperBall, getPlaystyleLevel, hasRiskDownside, getMaxPlaystyleSlots, getTargetModifierMult } from './state.js';
 import { sound } from './audio.js';
-import { downloadLogs } from './logger.js';
+import { downloadLogs, getLatestRoundRecap } from './logger.js';
 
 let initialized = false;
 let uiHandlers = {};
@@ -77,6 +77,12 @@ let buildOverlay = null;
 let buildSubtitleEl = null;
 let buildContentEl = null;
 let buildCloseBtn = null;
+
+let recapOverlay = null;
+let recapTitleEl = null;
+let recapSubtitleEl = null;
+let recapContentEl = null;
+let recapCloseBtn = null;
 
 function fmtNum(n) {
   return Number(n || 0).toLocaleString('en-US');
@@ -267,6 +273,12 @@ export function initUI(handlers = {}) {
   buildContentEl = document.getElementById('build-content');
   buildCloseBtn = document.getElementById('build-close-btn');
 
+  recapOverlay = document.getElementById('recap-overlay');
+  recapTitleEl = document.getElementById('recap-title');
+  recapSubtitleEl = document.getElementById('recap-subtitle');
+  recapContentEl = document.getElementById('recap-content');
+  recapCloseBtn = document.getElementById('recap-close-btn');
+
   if (!initialized) {
     initialized = true;
 
@@ -292,6 +304,12 @@ export function initUI(handlers = {}) {
       });
     }
     window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (recapOverlay && recapOverlay.classList.contains('visible')) {
+          closeRecapSheet();
+          return;
+        }
+      }
       const ae = document.activeElement;
       if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) return;
       if (e.key && e.key.length === 1) {
@@ -302,6 +320,21 @@ export function initUI(handlers = {}) {
         }
       }
     });
+
+    if (recapCloseBtn) {
+      recapCloseBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeRecapSheet();
+      });
+    }
+    if (recapOverlay) {
+      recapOverlay.addEventListener('click', (e) => {
+        if (e.target === recapOverlay) {
+          e.stopPropagation();
+          closeRecapSheet();
+        }
+      });
+    }
 
     if (buildCloseBtn) {
       buildCloseBtn.addEventListener('click', (e) => {
@@ -571,6 +604,102 @@ export function closeBuildSheet() {
   state.run.buildOpen = false;
   buildOverlay.classList.remove('visible');
   if (wasOpen && uiHandlers.onBuildToggle) uiHandlers.onBuildToggle(false);
+}
+
+function classifyRecapTag(text) {
+  if (!text) return '';
+  if (text.includes('BALL!') || text.includes('SNIPER +1')) return 'refund';
+  if (text.includes('0 PTS') || text === 'MISS' || text === 'REFUND CAP') return 'miss';
+  if (/x\d/i.test(text)) return 'mult';
+  if (text.includes('+')) return 'base';
+  return '';
+}
+
+function renderRecapSheet() {
+  if (!recapTitleEl || !recapSubtitleEl || !recapContentEl) return;
+  const recap = getLatestRoundRecap();
+  if (!recap) {
+    recapTitleEl.textContent = 'ROUND RECAP';
+    recapSubtitleEl.textContent = '';
+    recapContentEl.innerHTML = '<div class="build-empty">No shots logged yet.</div>';
+    return;
+  }
+
+  recapTitleEl.textContent = `ROUND ${recap.roundNum} RECAP`;
+  recapSubtitleEl.textContent = `${recap.biome || 'Court'}${recap.isHighStakes ? ' · HIGH-STAKES' : ''}`;
+
+  const carryNote = recap.startCarryover > 0 ? ` · +${fmtNum(recap.startCarryover)} carried` : '';
+  const metaLabel = recap.cleared ? `CLEARED${carryNote}` : `MISSED${carryNote}`;
+  let html = `
+    <div class="recap-summary-bar">
+      <div class="recap-summary-score">${fmtNum(recap.endScore)} / ${fmtNum(recap.targetScore)}</div>
+      <div class="recap-summary-meta${recap.cleared ? '' : ' missed'}">${metaLabel}</div>
+    </div>
+    <div class="recap-shots-list">`;
+
+  recap.shots.forEach((s, idx) => {
+    const bDef = BASE_BALLS[s.ball];
+    const name = bDef ? (s.isSuper && bDef.superName ? bDef.superName : bDef.name) : s.ball;
+    const dotStyle = bDef
+      ? `background:${bDef.color};box-shadow:${s.isSuper ? '0 0 0 2px #FDE047' : 'inset 0 -2px 3px rgba(0,0,0,0.35)'};`
+      : 'background:#64748B;';
+    const isZero = s.result === 'MISS' || s.result === 'RIM_IN_ZERO' || s.finalPts <= 0;
+    const outcomeTxt = s.result === 'SWISH' ? 'SWISH'
+      : (s.result === 'RIM_IN' ? 'RIM-IN'
+      : (s.result === 'RIM_IN_ZERO' ? '0 PTS' : 'MISS'));
+    const outcomeCls = s.result === 'SWISH' ? ''
+      : (s.result === 'RIM_IN' ? ' rim-in' : ' zero');
+    const formulaHtml = isZero
+      ? '<span class="recap-formula zero">0 pts</span>'
+      : `<span class="recap-formula">${fmtNum(s.basePts)} × ${s.totalMult}x = ${fmtNum(s.finalPts)}</span>`;
+
+    const tags = Array.isArray(s.tags) && s.tags.length > 0
+      ? s.tags.map(t => `<span class="recap-tag ${classifyRecapTag(t)}">${t}</span>`).join('')
+      : `<span class="recap-tag miss">${outcomeTxt}</span>`;
+
+    html += `
+      <div class="recap-shot-row${isZero ? ' miss' : ''}">
+        <div class="recap-shot-top">
+          <div class="recap-shot-left">
+            <span class="recap-shot-num">#${idx + 1}</span>
+            <span class="recap-shot-dot" style="${dotStyle}"></span>
+            <span class="recap-shot-name">${name}</span>
+            <span class="recap-outcome${outcomeCls}">${outcomeTxt}</span>
+          </div>
+          ${formulaHtml}
+        </div>
+        <div class="recap-tags-wrap">${tags}</div>
+      </div>`;
+  });
+
+  html += '</div>';
+  recapContentEl.innerHTML = html;
+}
+
+export function openRecapSheet() {
+  if (!recapOverlay) return;
+  renderRecapSheet();
+  recapOverlay.classList.add('visible');
+}
+
+export function closeRecapSheet() {
+  if (!recapOverlay) return;
+  recapOverlay.classList.remove('visible');
+}
+
+function createRecapTriggerBtn() {
+  const recap = getLatestRoundRecap();
+  if (!recap || !Array.isArray(recap.shots) || recap.shots.length === 0) return null;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'recap-trigger-btn';
+  btn.textContent = '📊 ROUND RECAP';
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    sound.unlock();
+    openRecapSheet();
+  });
+  return btn;
 }
 
 export function updateHUD() {
@@ -884,9 +1013,15 @@ export function showDraftOverlay(kicker, title, offers, nextRound) {
     rerollBtn.disabled = true;
   }
 
+  const actionsRow = document.createElement('div');
+  actionsRow.className = 'draft-actions-row';
+  actionsRow.appendChild(rerollBtn);
+  const recapBtn = createRecapTriggerBtn();
+  if (recapBtn) actionsRow.appendChild(recapBtn);
+
   draftContentEl.innerHTML = '';
   draftContentEl.appendChild(wrap);
-  draftContentEl.appendChild(rerollBtn);
+  draftContentEl.appendChild(actionsRow);
   draftOverlay.classList.add('visible');
 }
 
@@ -961,6 +1096,13 @@ export function showRouteForkOverlay(kicker, title, forks, nextRound) {
 
   draftContentEl.innerHTML = '';
   draftContentEl.appendChild(forkGrid);
+  const recapBtn = createRecapTriggerBtn();
+  if (recapBtn) {
+    const recapWrap = document.createElement('div');
+    recapWrap.className = 'fork-recap-wrap';
+    recapWrap.appendChild(recapBtn);
+    draftContentEl.appendChild(recapWrap);
+  }
   draftOverlay.classList.add('visible');
 }
 
@@ -1048,6 +1190,16 @@ export function showSummaryOverlay(victory) {
     summaryPerksEl.appendChild(chip);
   });
 
+  if (shareRunBtn) {
+    const actionsEl = shareRunBtn.parentElement;
+    if (actionsEl) {
+      const existing = actionsEl.querySelector('.recap-trigger-btn');
+      if (existing) existing.remove();
+      const recapBtn = createRecapTriggerBtn();
+      if (recapBtn) actionsEl.insertBefore(recapBtn, shareRunBtn);
+    }
+  }
+
   if (summaryTimeout) clearTimeout(summaryTimeout);
   summaryTimeout = setTimeout(() => {
     summaryTimeout = null;
@@ -1058,6 +1210,7 @@ export function showSummaryOverlay(victory) {
 export function hideOverlays() {
   clearRestartConfirm();
   closeBuildSheet();
+  closeRecapSheet();
   if (summaryTimeout) {
     clearTimeout(summaryTimeout);
     summaryTimeout = null;

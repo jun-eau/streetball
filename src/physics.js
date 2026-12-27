@@ -115,6 +115,45 @@ function spawnCallout(text, x, y, color = '#FFFFFF', scale = 1, delay = 0, style
   });
 }
 
+function spawnBounceProcCallout(b, x, y, text, color, opts = {}) {
+  if (!b) return false;
+  const onceKey = opts.onceKey || null;
+  if (onceKey) {
+    if (!b._procCallouts) b._procCallouts = {};
+    if (b._procCallouts[onceKey]) return false;
+  } else if (b.bounceCalloutCd > 0) {
+    return false;
+  }
+  if (onceKey) b._procCallouts[onceKey] = true;
+  b.bounceCalloutCd = typeof opts.cd === 'number' ? opts.cd : 0.15;
+  state.pools.callouts.push({
+    text,
+    x: Math.max(64, Math.min(WORLD_W - 64, x)),
+    y: Math.max(CEILING_Y + 26, Math.min(FLOOR_Y - 36, y)),
+    color,
+    scale: 0.88,
+    delay: 0,
+    style: 'text',
+    life: 1.0,
+    maxLife: 1.0
+  });
+  return true;
+}
+
+function emitGenericBounceProc(b, x, y) {
+  if (!b || !(b.bounces > 0)) return;
+  const pwLvl = getPlaystyleLevel('pinball_wizard');
+  if (pwLvl > 0) {
+    const step = pwLvl === 3 ? 1.0 : (pwLvl === 2 ? 0.75 : 0.5);
+    const pwMult = +(1 + b.bounces * step).toFixed(2);
+    spawnBounceProcCallout(b, x, y, `PINBALL x${pwMult}`, '#FACC15');
+  } else if (b.base === 'super') {
+    const isTurbo = isSuperBall('super');
+    const sMult = 1 + b.bounces * (isTurbo ? 2 : 1);
+    spawnBounceProcCallout(b, x, y, `${isTurbo ? 'TURBO' : 'BOUNCY'} x${sMult}`, '#E879F9');
+  }
+}
+
 function triggerShake(mag = 2.5, dur = 0.14) {
   state.run.shakeMag = mag;
   state.run.shakeTime = dur;
@@ -336,9 +375,9 @@ function activateBoomerangCurve(b, isPreview, simCtx = null) {
   if (b.base !== 'boomerang' || b.boomerangActive) return;
   const targetHoop = getActiveHoopForMagnet();
   if (!targetHoop) return;
-  const hTarget = isPreview ? getHoopPosAt(targetHoop, simCtx ? simCtx.tOffset : 0) : targetHoop;
-  const tx = hTarget.x, ty = hTarget.y;
-  const dx = tx - b.x, dy = (ty - 16) - b.y;
+  const tx = targetHoop.baseX;
+  const ty = targetHoop.baseY - 16;
+  const dx = tx - b.x, dy = ty - b.y;
   const dist = Math.hypot(dx, dy) || 1;
   b.boomerangActive = true;
   b.boomerangAx = (dx / dist) * 1500;
@@ -411,21 +450,23 @@ function integrateBallForces(b, dt, isPreview, simCtx = null) {
     }
   }
 
-  // Magnet Ball: high-arc cylinder homing lifts cleanly over the rim post and dives through center
+  // Magnet Ball: high-arc cylinder homing with distance falloff on Base Magnet (Super untouched)
   if (b.base === 'magnet' && b.magnetLocked && (isPreview || b.state === 'FLYING')) {
     const targetHoop = getActiveHoopForMagnet();
     if (targetHoop) {
       const hTarget = isPreview ? getHoopPosAt(targetHoop, simCtx ? simCtx.tOffset : 0) : targetHoop;
       const tx = hTarget.x;
       const isSuper = isSuperBall('magnet');
-      const strength = isSuper ? 12.5 : 9.0;
+      const dist = Math.hypot(tx - b.x, hTarget.y - b.y);
+      const rangeScale = isSuper ? 1 : Math.max(0.35, Math.min(1, 1 - (dist - 140) / 220));
+      const strength = isSuper ? 12.5 : (6.2 * rangeScale);
       const horizDist = Math.abs(tx - b.x);
       const farT = Math.min(1, Math.max(0, (horizDist - 22) / 58));
-      const ty = (hTarget.y - 6) - farT * 68;
-      const desiredVx = (tx - b.x) * (isSuper ? 5.6 : 4.6);
-      const gravLift = farT * (GRAVITY / strength) * 0.85;
+      const ty = (hTarget.y - 6) - farT * (isSuper ? 68 : 54);
+      const desiredVx = (tx - b.x) * (isSuper ? 5.6 : 4.0);
+      const gravLift = farT * (GRAVITY / Math.max(strength, 1)) * (isSuper ? 0.85 : 0.60 * rangeScale);
       const minVy = 240 * (1 - farT) - 340 * farT;
-      const desiredVy = Math.max(minVy, (ty - b.y) * (isSuper ? 5.4 : 4.4) + 120 * (1 - farT) - gravLift);
+      const desiredVy = Math.max(minVy, (ty - b.y) * (isSuper ? 5.4 : 3.8) + 120 * (1 - farT) - gravLift);
       b.vx += (desiredVx - b.vx) * Math.min(1, strength * dt);
       b.vy += (desiredVy - b.vy) * Math.min(1, strength * dt);
     }
@@ -455,6 +496,12 @@ function integrateBallForces(b, dt, isPreview, simCtx = null) {
         sound.playSlam();
         sound.haptic(16);
         spawnParticles(b.x, CEILING_Y + 4, 10, '#38BDF8', 40, 150, 0.32, 'spark');
+        if (roofLvl > 0) {
+          const roofMult = roofLvl >= 3 ? 3 : (roofLvl === 2 ? 2.25 : 1.75);
+          spawnBounceProcCallout(b, b.x, CEILING_Y + 26, `ROOF x${roofMult}`, '#2DD4BF', { onceKey: 'roof' });
+        } else {
+          emitGenericBounceProc(b, b.x, CEILING_Y + 26);
+        }
       } else if (simCtx) {
         simCtx.contacts.push({ x: b.x, y: CEILING_Y + b.r, kind: 'bounce' });
         simCtx.bouncedThisStep = true;
@@ -485,6 +532,12 @@ function integrateBallForces(b, dt, isPreview, simCtx = null) {
         run.ceilingHitX = b.x;
         sound.playBumper(); sound.haptic(18);
         spawnParticles(b.x, CEILING_Y + 4, 10, '#2DD4BF', 40, 150, 0.32, 'spark');
+        if (roofLvl > 0) {
+          const roofMult = roofLvl >= 3 ? 3 : (roofLvl === 2 ? 2.25 : 1.75);
+          spawnBounceProcCallout(b, b.x, CEILING_Y + 26, `ROOF x${roofMult}`, '#2DD4BF', { onceKey: 'roof' });
+        } else {
+          emitGenericBounceProc(b, b.x, CEILING_Y + 26);
+        }
       } else if (simCtx) {
         registerBounce(b);
         simCtx.contacts.push({ x: b.x, y: b.y, kind: 'bounce' });
@@ -545,8 +598,8 @@ function integrateBallForces(b, dt, isPreview, simCtx = null) {
       run.leftWallFlash.life = 1.0;
       sound.playWallBounce(); sound.haptic(18);
       spawnParticles(4, b.y, 10, '#38BDF8', 40, 140, 0.3);
-      const lbl = wrLvl >= 3 ? 'WALL RIDER x3!' : (wrLvl === 2 ? 'WALL RIDER x2!' : 'WALL RIDER x1.5!');
-      spawnCallout(lbl, 86, b.y - 18, '#38BDF8', 0.95);
+      const lbl = wrLvl >= 3 ? 'WALL x3' : (wrLvl === 2 ? 'WALL x2' : 'WALL x1.5');
+      spawnBounceProcCallout(b, 64, b.y - 18, lbl, '#38BDF8', { onceKey: 'wall' });
     } else if (simCtx) {
       registerBounce(b);
       simCtx.contacts.push({ x: b.x, y: b.y, kind: 'bounce' });
@@ -571,10 +624,12 @@ export function triggerRingCheck(b, prevX, prevY, ringList, isSpawned) {
     if (d < b.r + rg.r * 0.9) {
       b.hitRingRefs.push(rg);
       if (rmLvl < 3 && !rg.persistent) rg.hit = true;
+      rg.flash = 1.0;
       const mult = Math.max(rg.mult || 2, rmMinMult);
       b.ringMultHit = b.ringsPassed === 0 ? mult : Math.min(maxRingCap, b.ringMultHit * mult);
       b.ringsPassed++;
       const fxColor = rg.color || '#FACC15';
+      state.pools.shockwaves.push({ x: rg.x, y: rg.y, r: rg.r * 0.7, maxR: rg.r * 2.6, life: 0.30, maxLife: 0.30, color: fxColor });
       sound.playChime(4);
       sound.haptic(18);
       spawnParticles(rg.x, rg.y, 16, fxColor, 50, 170, 0.42);
@@ -590,6 +645,11 @@ function recordGhostPhase(b, ref, px, py) {
   b.phasedRefs.push(ref);
   b.phasedCount = (b.phasedCount || 0) + 1;
   spawnParticles(px, py, 8, '#A78BFA', 35, 115, 0.3);
+  if (b.base === 'ghost') {
+    const isPhantom = isSuperBall('ghost');
+    const pMult = 1 + b.phasedCount * (isPhantom ? 2 : 1);
+    spawnBounceProcCallout(b, px, py - 18, `${isPhantom ? 'PHANTOM' : 'PHASE'} x${pMult}`, '#C084FC');
+  }
 }
 
 function handleBallScored(ball, hoop, callbacks) {
@@ -703,12 +763,12 @@ function handleBallScored(ball, hoop, callbacks) {
     tags.push({ text: `RING MASTER +${rmBase}`, color: '#FACC15' });
   }
   if (ball.horseshoeScored) {
-    base += 6;
-    tags.push({ text: 'RINGER +6', color: '#FDE047' });
+    base += 4;
+    tags.push({ text: 'RINGER +4', color: '#FDE047' });
   }
   if (isSwish && ball.base === 'magnet' && ball.magnetLocked && isSuperBall('magnet')) {
-    base += 8;
-    tags.push({ text: 'SUPER MAGNET +8', color: '#FDE047' });
+    base += 4;
+    tags.push({ text: 'SUPER MAGNET +4', color: '#FDE047' });
   }
   if (bspLvl > 0 && isBankShot) {
     const bspBase = bspLvl === 3 ? 12 : (bspLvl === 2 ? 8 : 4);
@@ -787,7 +847,7 @@ function handleBallScored(ball, hoop, callbacks) {
     const step = isTurbo ? 2 : 1;
     const sMult = 1 + ball.bounces * step;
     mult *= sMult;
-    tags.push({ text: `${isTurbo ? 'TURBO' : 'SUPER'} x${sMult}`, color: '#E879F9' });
+    tags.push({ text: `${isTurbo ? 'TURBO BOUNCE' : 'BOUNCY'} x${sMult}`, color: '#E879F9' });
   }
   if (ball.base === 'ghost' && ball.phasedCount > 0) {
     const isPhantom = isSuperBall('ghost');
@@ -806,8 +866,8 @@ function handleBallScored(ball, hoop, callbacks) {
     tags.push({ text: isRailgun ? 'RAILGUN x2' : 'STRAIGHT x1.5', color: '#A3E635' });
   }
   if (ball.horseshoeScored) {
-    mult *= 2;
-    tags.push({ text: 'HORSESHOE x2', color: '#FB7185' });
+    mult *= 1.5;
+    tags.push({ text: 'HORSESHOE x1.5', color: '#FB7185' });
   }
   if (ball.ringMultHit > 1) {
     mult *= ball.ringMultHit;
@@ -1038,6 +1098,7 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
               const rest = b.base === 'super' ? 0.92 : 0.68;
               b.vx -= (1 + rest) * vn * hit.nx; b.vy -= (1 + rest) * vn * hit.ny;
               registerBounce(b);
+              emitGenericBounceProc(b, b.x, b.y - 18);
             }
           }
         }
@@ -1078,6 +1139,7 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
           bp.pulse = 1;
           sound.playBumper(); sound.haptic(18);
           spawnParticles(bp.x, bp.y, 8, '#22D3EE', 50, 150, 0.3, 'spark');
+          emitGenericBounceProc(b, bp.x, bp.y - 24);
         }
       });
     }
@@ -1096,6 +1158,7 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
             simCtx.bouncedThisStep = true;
           } else {
             sound.playBumper(); sound.haptic(18);
+            emitGenericBounceProc(b, op.x, op.y - 20);
           }
         });
       }
@@ -1135,6 +1198,7 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
             simCtx.bouncedThisStep = true;
           } else {
             sound.playThud(-vn, false); sound.haptic(18);
+            emitGenericBounceProc(b, b.x, b.y - 20);
           }
         }
       }
@@ -1244,6 +1308,11 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
                 sound.playThud(-vn, b.base === 'heavy');
                 sound.playChime(2);
                 spawnParticles(boardX - 4, b.y, 10, '#FDE047', 40, 140, 0.3, 'spark');
+                const bspLvl = getPlaystyleLevel('bank_shot_pro');
+                if (bspLvl > 0) {
+                  const bspBase = bspLvl === 3 ? 12 : (bspLvl === 2 ? 8 : 4);
+                  spawnBounceProcCallout(b, boardX - 36, b.y - 16, `BANK PRO +${bspBase}`, '#7DD3FC', { onceKey: 'bank_pro' });
+                }
               }
             } else {
               const bspLvl = getPlaystyleLevel('bank_shot_pro');
@@ -1258,6 +1327,10 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
               } else if (-vn > 55) {
                 b.touchedBoard = true;
                 sound.playThud(-vn, b.base === 'heavy');
+                if (bspLvl > 0) {
+                  const bspBase = bspLvl === 3 ? 12 : (bspLvl === 2 ? 8 : 4);
+                  spawnBounceProcCallout(b, boardX - 36, b.y - 16, `BANK PRO +${bspBase}`, '#7DD3FC', { onceKey: 'bank_pro' });
+                }
               }
             }
           }
@@ -1324,6 +1397,7 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
         simCtx.bouncedThisStep = true;
       } else {
         sound.playBumper(); sound.haptic(18);
+        emitGenericBounceProc(b, WORLD_W - 64, b.y - 18);
       }
     } else if (!(b.base === 'boomerang' && b.boomerangActive && b.boomerangAx < 0 && b.x <= WORLD_W + b.r * 4.5)) {
       if (isPreview) {
@@ -1364,6 +1438,12 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
             pad.hitX = b.x;
             sound.playBumper(); sound.haptic(18);
             spawnParticles(b.x, FLOOR_Y, 10, '#22D3EE', 50, 160, 0.35);
+            if (aoLvl > 0) {
+              const aoMult = +(1 + b.floorBounces * (aoLvl === 3 ? 2 : (aoLvl === 2 ? 1.5 : 1))).toFixed(2);
+              spawnBounceProcCallout(b, b.x, FLOOR_Y - 36, `ALLEY-OOP x${aoMult}`, '#22D3EE');
+            } else {
+              emitGenericBounceProc(b, b.x, FLOOR_Y - 36);
+            }
           }
         } else if (isPreview) {
           simCtx.stopped = true;
@@ -1385,6 +1465,13 @@ function resolvePreviewableCollisions(b, prevX, prevY, dt, isPreview, simCtx, ca
           simCtx.bouncedThisStep = true;
         } else {
           sound.playBumper(); sound.haptic(18);
+          const aoLvl = getPlaystyleLevel('alley_oop');
+          if (aoLvl > 0) {
+            const aoMult = +(1 + b.floorBounces * (aoLvl === 3 ? 2 : (aoLvl === 2 ? 1.5 : 1))).toFixed(2);
+            spawnBounceProcCallout(b, b.x, FLOOR_Y - 36, `ALLEY-OOP x${aoMult}`, '#22D3EE');
+          } else {
+            emitGenericBounceProc(b, b.x, FLOOR_Y - 36);
+          }
         }
       } else {
         b.y = FLOOR_Y - b.r;
@@ -1438,8 +1525,14 @@ export function stepPhysics(dt, callbacks = {}) {
       bl.y = p.y;
     }
   }
-  for (let i = 0; i < rings.length; i++) rings[i].phase += dt * 2.5;
-  for (let i = 0; i < roundSpawnedRings.length; i++) roundSpawnedRings[i].phase += dt * 2.8;
+  for (let i = 0; i < rings.length; i++) {
+    rings[i].phase += dt * 2.5;
+    if (rings[i].flash > 0) rings[i].flash = Math.max(0, rings[i].flash - dt * 3.6);
+  }
+  for (let i = 0; i < roundSpawnedRings.length; i++) {
+    roundSpawnedRings[i].phase += dt * 2.8;
+    if (roundSpawnedRings[i].flash > 0) roundSpawnedRings[i].flash = Math.max(0, roundSpawnedRings[i].flash - dt * 3.6);
+  }
   for (let i = 0; i < bumpers.length; i++) if (bumpers[i].pulse > 0) bumpers[i].pulse = Math.max(0, bumpers[i].pulse - dt * 4);
   for (let i = 0; i < bouncePads.length; i++) if (bouncePads[i].pulse > 0) bouncePads[i].pulse = Math.max(0, bouncePads[i].pulse - dt * 4);
   for (let i = 0; i < boostRings.length; i++) if (boostRings[i].pulse > 0) boostRings[i].pulse = Math.max(0, boostRings[i].pulse - dt * 4);
@@ -1484,6 +1577,7 @@ export function stepPhysics(dt, callbacks = {}) {
     const prevX = b.x, prevY = b.y, prevVy = b.vy;
     b.flightTime += dt;
     if (b.bounceCd > 0) b.bounceCd = Math.max(0, b.bounceCd - dt);
+    if (b.bounceCalloutCd > 0) b.bounceCalloutCd = Math.max(0, b.bounceCalloutCd - dt);
 
     const aoLvl = getPlaystyleLevel('alley_oop');
     const maxFlightTime = b.base === 'straight' ? 3.2 : (aoLvl > 0 ? 5.5 : 4.5);
@@ -1529,6 +1623,8 @@ export function stepPhysics(dt, callbacks = {}) {
           vy: b.vy + vyAdd,
           hasSplit: true,
           bounceCd: 0,
+          bounceCalloutCd: 0,
+          _procCallouts: {},
           bumperBounces: b.bumperBounces || 0,
           boomerangActive: !!b.boomerangActive,
           boomerangAx: b.boomerangAx || 0,

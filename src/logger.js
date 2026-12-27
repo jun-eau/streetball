@@ -4,7 +4,7 @@
  * ========================================================================= */
 
 const STORAGE_KEY = 'streetball_run_logs_v1';
-const LOG_VERSION = 'V7.0';
+const LOG_VERSION = 'V7.0.2';
 const MAX_COMPLETED_RUNS = 5;
 
 let currentRun = null;
@@ -243,6 +243,27 @@ export function logRunEnd(outcome, totalScore, bestShot, buildSnapshot) {
     currentRun = null;
   }
   persist();
+}
+
+export function getLatestRoundRecap() {
+  safeLoad();
+  let rd = null;
+  if (currentRun && Array.isArray(currentRun.rounds) && currentRun.rounds.length > 0) {
+    rd = currentRun.rounds[currentRun.rounds.length - 1];
+  } else if (completedRuns.length > 0 && Array.isArray(completedRuns[0].rounds) && completedRuns[0].rounds.length > 0) {
+    rd = completedRuns[0].rounds[completedRuns[0].rounds.length - 1];
+  }
+  if (!rd) return null;
+  return {
+    roundNum: rd.roundNum,
+    biome: rd.biome,
+    targetScore: rd.targetScore,
+    endScore: rd.endScore,
+    cleared: !!rd.cleared,
+    isHighStakes: !!rd.isHighStakes,
+    startCarryover: rd.startCarryover || 0,
+    shots: Array.isArray(rd.shots) ? rd.shots.map(s => ({ ...s, tags: Array.isArray(s.tags) ? [...s.tags] : [] })) : []
+  };
 }
 
 export function getExportJSON() {

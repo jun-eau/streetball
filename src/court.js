@@ -1540,12 +1540,24 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
 
 export function pickBallSpawn(isSolvableFn = () => true) {
   const run = state.run;
-  const { hoops, bumpers } = state.court;
+  const { hoops, bumpers, boostRings, portals } = state.court;
 
   if (run.roundQueue.length === 0) {
     state.readyBall = null;
     return null;
   }
+
+  const isClearOfLaunchers = (x, y) => {
+    for (let i = 0; i < boostRings.length; i++) {
+      const br = boostRings[i];
+      if (Math.hypot(x - br.x, y - br.y) < br.r + BALL_R + 18) return false;
+    }
+    for (let i = 0; i < portals.length; i++) {
+      const pt = portals[i];
+      if (Math.hypot(x - pt.x, y - pt.y) < pt.r + BALL_R + 18) return false;
+    }
+    return true;
+  };
 
   const base = run.roundQueue[0];
   const minX = WORLD_W * 0.14;
@@ -1560,6 +1572,7 @@ export function pickBallSpawn(isSolvableFn = () => true) {
   for (let attempt = 0; attempt < 28; attempt++) {
     const candX = minX + Math.random() * Math.max(8, maxX - minX);
     const candY = minY + Math.random() * Math.max(8, maxY - minY);
+    if (!isClearOfLaunchers(candX, candY)) continue;
     const tooClose = run.lastSpawnX !== null && Math.hypot(candX - run.lastSpawnX, candY - run.lastSpawnY) < 90;
     if (tooClose) continue;
     if (!foundFar) {
@@ -1574,9 +1587,35 @@ export function pickBallSpawn(isSolvableFn = () => true) {
     }
   }
 
-  if (run.lastSpawnX !== null && Math.hypot(sx - run.lastSpawnX, sy - run.lastSpawnY) < 90) {
-    sx = run.lastSpawnX < (minX + maxX) * 0.5 ? maxX : minX;
-    sy = run.lastSpawnY < (minY + maxY) * 0.5 ? maxY : minY;
+  if (!isClearOfLaunchers(sx, sy) || (run.lastSpawnX !== null && Math.hypot(sx - run.lastSpawnX, sy - run.lastSpawnY) < 90)) {
+    const prefX = (run.lastSpawnX !== null && run.lastSpawnX < (minX + maxX) * 0.5) ? maxX : minX;
+    const prefY = (run.lastSpawnY !== null && run.lastSpawnY < (minY + maxY) * 0.5) ? maxY : minY;
+    const corners = [
+      [prefX, prefY],
+      [prefX === maxX ? minX : maxX, prefY],
+      [prefX, prefY === maxY ? minY : maxY],
+      [prefX === maxX ? minX : maxX, prefY === maxY ? minY : maxY]
+    ];
+    let pickedCorner = null;
+    for (let ci = 0; ci < corners.length; ci++) {
+      const [cx, cy] = corners[ci];
+      if (!isClearOfLaunchers(cx, cy)) continue;
+      if (run.lastSpawnX === null || Math.hypot(cx - run.lastSpawnX, cy - run.lastSpawnY) >= 90) {
+        pickedCorner = corners[ci];
+        break;
+      }
+      if (!pickedCorner) pickedCorner = corners[ci];
+    }
+    if (pickedCorner) {
+      sx = pickedCorner[0];
+      sy = pickedCorner[1];
+    } else {
+      for (let extra = 0; extra < 40; extra++) {
+        const cx = minX + Math.random() * Math.max(8, maxX - minX);
+        const cy = minY + Math.random() * Math.max(8, maxY - minY);
+        if (isClearOfLaunchers(cx, cy)) { sx = cx; sy = cy; break; }
+      }
+    }
   }
   run.lastSpawnX = sx;
   run.lastSpawnY = sy;
@@ -1986,25 +2025,37 @@ function drawRingList(ctx, list, color, hitSet = null, clock = 0) {
     if (r.hit) continue;
     const ry = r.y + Math.sin(r.phase) * 4;
     const ringColor = r.color || ((r.mult >= 3) ? '#F59E0B' : color);
+    const flash = r.flash > 0 ? Math.min(1, r.flash) : 0;
+    const swell = 1 + flash * 0.22;
+    const drawR = r.r * swell;
     ctx.save();
     ctx.globalAlpha = 0.28;
     ctx.strokeStyle = ringColor;
     ctx.lineWidth = 9;
-    ctx.beginPath(); ctx.ellipse(r.x, ry, r.r * 0.45, r.r, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(r.x, ry, drawR * 0.45, drawR, 0, 0, Math.PI * 2); ctx.stroke();
     ctx.globalAlpha = 1;
     ctx.strokeStyle = ringColor;
     ctx.lineWidth = 3.2;
-    ctx.beginPath(); ctx.ellipse(r.x, ry, r.r * 0.45, r.r, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(r.x, ry, drawR * 0.45, drawR, 0, 0, Math.PI * 2); ctx.stroke();
     if (r.persistent) {
       ctx.strokeStyle = '#FEF08A';
       ctx.lineWidth = 1.6;
       ctx.setLineDash([4, 4]);
-      ctx.beginPath(); ctx.ellipse(r.x, ry, r.r * 0.34, r.r * 0.84, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(r.x, ry, drawR * 0.34, drawR * 0.84, 0, 0, Math.PI * 2); ctx.stroke();
       ctx.setLineDash([]);
+    }
+    if (flash > 0) {
+      ctx.globalAlpha = flash * 0.9;
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 4.6;
+      ctx.beginPath(); ctx.ellipse(r.x, ry, drawR * 0.45, drawR, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = '#FEF9C3';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.ellipse(r.x, ry, drawR * 0.56, drawR * 1.12, 0, 0, Math.PI * 2); ctx.stroke();
     }
     ctx.restore();
     if (hitSet && hitSet.has(r)) {
-      drawLockRingEllipse(ctx, r.x, ry, r.r * 0.45 + 7, r.r + 7, clock);
+      drawLockRingEllipse(ctx, r.x, ry, drawR * 0.45 + 7, drawR + 7, clock);
     }
   }
 }
