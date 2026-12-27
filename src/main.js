@@ -269,7 +269,7 @@ function checkCombo(kind, id) {
     if (id === 'big_backboard' && (hasPlaystyle('bank_shot_pro') || hasPerk('sweet_spot'))) return true;
     if (id === 'sweet_spot' && (hasPlaystyle('bank_shot_pro') || hasPerk('big_backboard'))) return true;
     if (id === 'tiny_rim' && hasBall('magnet')) return true;
-    if (id === 'heavy_quota' && (hasPerk('clutch_closer') || hasPlaystyle('overkill_bank'))) return true;
+    if (id === 'heavy_quota' && (hasPerk('clutch_closer') || hasPerk('overkill_bank'))) return true;
     if (id === 'no_mulligans' && hasPerk('heavy_quota')) return true;
     if (id === 'tunnel_vision' && run.playstyles.length >= 2) return true;
   } else if (kind === 'ball') {
@@ -283,7 +283,7 @@ function checkCombo(kind, id) {
     if (id === 'straight' && (hasPlaystyle('bank_shot_pro') || hasPlaystyle('roof_shot') || hasPlaystyle('wall_rider') || hasPlaystyle('pinball_wizard') || hasPerk('sweet_spot') || hasPerk('big_backboard'))) return true;
   } else if (kind === 'boost') {
     if (id === 'power_shot' && (hasPlaystyle('wall_rider') || hasBall('heavy'))) return true;
-    if (id === 'double_fever' && hasPlaystyle('overkill_bank')) return true;
+    if (id === 'double_fever' && hasPerk('overkill_bank')) return true;
   }
   return false;
 }
@@ -357,6 +357,8 @@ function generatePlaystyleOffer(excludeKeys = new Set()) {
       ? (startLevel === 2 ? 'PLAYSTYLE · SWAP (LV.2)' : 'PLAYSTYLE · SWAP')
       : (startLevel === 2 ? 'NEW PLAYSTYLE · LV.2' : 'NEW PLAYSTYLE'),
     name: pick.name,
+    prevLabel: startLevel === 2 ? 'Includes LV.1' : undefined,
+    prevDesc: startLevel === 2 ? pick.levels[0] : undefined,
     desc: pick.levels[startLevel - 1],
     combo: checkCombo('playstyle', pick.id),
     apply: () => {
@@ -391,6 +393,8 @@ function generateBallOrSuperOffer(excludeKeys = new Set()) {
       badgeIcon: '⚡',
       tag: 'SUPER · ALL COPIES',
       name: bDef.superName,
+      prevLabel: 'Base',
+      prevDesc: bDef.desc,
       desc: 'All ' + bDef.name + 's: ' + bDef.superDesc,
       combo: true,
       apply: () => { run.superBalls[id] = true; }
@@ -413,6 +417,8 @@ function generateBallOrSuperOffer(excludeKeys = new Set()) {
         ? `NEW BALL · REPLACES 1 STANDARD (${stdCount} LEFT)`
         : 'NEW BALL · SWAP',
       name: evolved ? bDef.superName : bDef.name,
+      prevLabel: evolved ? 'Base' : undefined,
+      prevDesc: evolved ? bDef.desc : undefined,
       desc: evolved ? bDef.superDesc : bDef.desc,
       combo: checkCombo('ball', id),
       apply: () => {
@@ -515,7 +521,7 @@ function generateRiskRewardOffer(excludeKeys = new Set()) {
   const pick = pairs[Math.floor(Math.random() * pairs.length)];
   const { r, d, key } = pick;
   const isCombo = (r.id === 'base_plus8' && (hasPlaystyle('pure_sniper') || hasPlaystyle('pinball_wizard')))
-    || (r.id === 'extra_balls2' && (hasPerk('clutch_closer') || hasPlaystyle('overkill_bank')))
+    || (r.id === 'extra_balls2' && (hasPerk('clutch_closer') || hasPerk('overkill_bank')))
     || (r.id === 'fourth_slot' && run.playstyles.length >= 2)
     || (r.id === 'swish_x2' && (run.persistentRack.includes('magnet') || hasPlaystyle('pure_sniper')));
   return {
@@ -697,19 +703,19 @@ function generateStandardReward() {
   return primary || generateBoostOffer() || generateBallOrSuperOffer() || generateCorePerkOffer();
 }
 
-function generateHighStakesReward() {
+function generateHighStakesReward(excludeKeys = new Set()) {
   if (run.roundNum >= 8 && Math.random() < 0.32) {
-    const cleanse = generateCleanseOffer();
+    const cleanse = generateCleanseOffer(excludeKeys);
     if (cleanse) return cleanse;
-    return generateBallOrSuperOffer() || generateBoostOffer();
+    return generateBallOrSuperOffer(excludeKeys) || generateBoostOffer(excludeKeys);
   }
   if (Math.random() < 0.58) {
-    const ps = generatePlaystyleOffer();
+    const ps = generatePlaystyleOffer(excludeKeys);
     if (ps) return ps;
   }
-  const rr = generateRiskRewardOffer();
+  const rr = generateRiskRewardOffer(excludeKeys);
   if (rr) return rr;
-  return generatePlaystyleOffer() || generateBoostOffer() || generateBallOrSuperOffer();
+  return generatePlaystyleOffer(excludeKeys) || generateBoostOffer(excludeKeys) || generateBallOrSuperOffer(excludeKeys);
 }
 
 function tickBoostsAndCooldowns() {
@@ -752,13 +758,13 @@ function triggerRoundClear() {
     }
   }
 
-  const obLvl = getPlaystyleLevel('overkill_bank');
-  if (obLvl > 0 && run.roundScore > run.targetScore) {
+  const obStacks = perkCount('overkill_bank');
+  if (obStacks > 0 && run.roundScore > run.targetScore) {
     const nextTarget = Math.max(1, Math.round(getTargetForRound(run.roundNum + 1) * getTargetModifierMult(run.roundNum % 3 !== 0)));
     const excess = run.roundScore - run.targetScore;
-    const perBallBonus = obLvl === 3 ? 0.25 : (obLvl === 2 ? 0.10 : 0);
+    const perBallBonus = obStacks >= 2 ? 0.15 : 0;
     const boostedExcess = Math.round(excess * (1 + leftovers * perBallBonus));
-    const capRatio = obLvl === 3 ? 0.75 : (obLvl === 2 ? 0.60 : 0.40);
+    const capRatio = obStacks >= 2 ? 0.50 : 0.30;
     run.carryoverPts = Math.min(boostedExcess, Math.floor(nextTarget * capRatio));
   } else {
     run.carryoverPts = 0;
@@ -801,13 +807,15 @@ function triggerRoundClear() {
   } else {
     const bIdx1 = drawBiomeFromBag(-1);
     const bIdx2 = drawBiomeFromBag(bIdx1);
+    const standardReward = generateStandardReward();
+    const forkExclude = new Set(standardReward && standardReward.offerKey ? [standardReward.offerKey] : []);
     const standardFork = {
       tier: 'standard',
       biomeIdx: bIdx1,
       otherBiomeIdx: bIdx2,
       toys: rollStandardToys(),
       targetMult: 1,
-      reward: generateStandardReward()
+      reward: standardReward
     };
     const highStakesFork = {
       tier: 'high',
@@ -815,7 +823,7 @@ function triggerRoundClear() {
       otherBiomeIdx: bIdx1,
       toys: rollHighStakesToys(nextRound),
       targetMult: 1.20,
-      reward: generateHighStakesReward()
+      reward: generateHighStakesReward(forkExclude)
     };
     lastOfferedForks = [standardFork, highStakesFork];
     logForkOffered(lastOfferedForks.map(f => ({
@@ -957,7 +965,7 @@ initUI({
     run.courtTargetMult = 1;
     run.courtIsHighStakes = false;
     run.draftRerolled = false;
-    if (!hasPlaystyle('overkill_bank')) run.carryoverPts = 0;
+    if (!hasPerk('overkill_bank')) run.carryoverPts = 0;
     const toys = rollStandardToys();
     const nextBiome = drawBiomeFromBag(-1);
     advanceToNextRound(16, nextBiome, toys, 1, false);

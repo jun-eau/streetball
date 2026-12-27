@@ -1209,9 +1209,9 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
   run.targetScore = Math.max(1, Math.round(getTargetForRound(run.roundNum) * getTargetModifierMult(true)));
 
   if (!preserveScore) {
-    // Clamp carryover to Overkill Bank's actual cap ratio (40% / 60% / 75%)
-    const obLvl = getPlaystyleLevel('overkill_bank');
-    const obRatio = obLvl === 3 ? 0.75 : (obLvl === 2 ? 0.60 : 0.40);
+    // Clamp carryover to Overkill Bank perk's actual cap ratio (30% / 50%)
+    const obStacks = perkCount('overkill_bank');
+    const obRatio = obStacks >= 2 ? 0.50 : 0.30;
     const maxCarry = Math.floor(run.targetScore * obRatio);
     run.roundScore = Math.min(run.carryoverPts, maxCarry);
     run.carryoverPts = 0;
@@ -1314,17 +1314,20 @@ export function setupRound(preserveScore = false, onStatusPill = null) {
   const rmLvl = getPlaystyleLevel('ring_master');
   const ringMult = rmLvl === 3 ? 4 : (rmLvl === 2 ? 3 : (rmLvl === 1 ? 2.5 : 2));
   const deadWalls = hasBossCounter('dead_walls');
-  const noRings = hasBossCounter('no_rings');
 
   if (!deadWalls && (toys.includes('roof') || hasBoost('bouncy_roof') || hasPlaystyle('roof_shot'))) {
     run.hasBouncyCeiling = true;
     if (toys.includes('roof')) registerFirstSightPill('roof', WORLD_W * 0.5, CEILING_Y + 26);
   }
-  if (!noRings && toys.includes('ring')) {
+  if (toys.includes('ring')) {
     const z = claimZone(['high', 'mid']);
     rings.push({ x: z.x, y: z.y, r: BALL_R * 1.75, hit: false, phase: 0, mult: ringMult });
   }
-  if (!noRings && hasTwist('DOUBLE RINGS')) {
+  if (hasPlaystyle('ring_master') && rings.length === 0) {
+    const z = claimZone(['high', 'mid']);
+    rings.push({ x: z.x, y: z.y, r: BALL_R * 1.75, hit: false, phase: 0, mult: ringMult });
+  }
+  if (hasTwist('DOUBLE RINGS')) {
     rings.push({ x: WORLD_W * 0.44, y: Math.max(RAINMAKER_Y + 55, mainHoopY - 12), r: BALL_R * 1.7, hit: false, phase: 1.5, mult: ringMult });
   }
   if (toys.includes('pad') || hasTwist('BOUNCY FLOOR') || hasPlaystyle('alley_oop')) {
@@ -1614,6 +1617,7 @@ export function pickBallSpawn(isSolvableFn = () => true) {
     touchedBoard: false,
     touchedFloor: false,
     bounces: 0,
+    bumperBounces: 0,
     bounceCd: 0,
     floorBounces: 0,
     flightTime: 0,
@@ -1976,12 +1980,24 @@ function drawRingList(ctx, list, color, hitSet = null, clock = 0) {
     const r = list[i];
     if (r.hit) continue;
     const ry = r.y + Math.sin(r.phase) * 4;
-    const ringColor = (r.mult >= 3) ? '#F59E0B' : color;
-    ctx.strokeStyle = (r.mult >= 3) ? 'rgba(245, 158, 11, 0.34)' : 'rgba(250, 204, 21, 0.28)';
+    const ringColor = r.color || ((r.mult >= 3) ? '#F59E0B' : color);
+    ctx.save();
+    ctx.globalAlpha = 0.28;
+    ctx.strokeStyle = ringColor;
     ctx.lineWidth = 9;
     ctx.beginPath(); ctx.ellipse(r.x, ry, r.r * 0.45, r.r, 0, 0, Math.PI * 2); ctx.stroke();
-    ctx.strokeStyle = ringColor; ctx.lineWidth = 3.2;
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = ringColor;
+    ctx.lineWidth = 3.2;
     ctx.beginPath(); ctx.ellipse(r.x, ry, r.r * 0.45, r.r, 0, 0, Math.PI * 2); ctx.stroke();
+    if (r.persistent) {
+      ctx.strokeStyle = '#FEF08A';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.ellipse(r.x, ry, r.r * 0.34, r.r * 0.84, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
     if (hitSet && hitSet.has(r)) {
       drawLockRingEllipse(ctx, r.x, ry, r.r * 0.45 + 7, r.r + 7, clock);
     }
@@ -2356,6 +2372,15 @@ function drawHoopsBack(ctx) {
     const bh = h.boardBottom - h.boardTop;
     ctx.save();
     if (h.twinLocked) ctx.globalAlpha = 0.42;
+
+    if (hasBossCounter('no_backboard')) {
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(h.rimRightX, h.y + 1, WORLD_W + 4 - h.rimRightX, 5);
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(h.rimRightX, h.y + 1, WORLD_W + 4 - h.rimRightX, 1.5);
+      ctx.restore();
+      continue;
+    }
 
     // Dark angled steel support strut + wall bracket connecting backboard to WORLD_W
     ctx.strokeStyle = '#1E293B'; ctx.lineWidth = 7; ctx.lineCap = 'round';

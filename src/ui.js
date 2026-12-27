@@ -821,8 +821,9 @@ export function showDraftOverlay(kicker, title, offers, nextRound) {
       : (offer.gold ? ' gold-card'
       : (offer.kind === 'ball' || offer.kind === 'super' ? ' ball-card' : ''))));
     btn.className = `draft-card${cls}`;
+    const prevPrefix = offer.prevLabel || `Now (LV.${offer.prevLevel || 1})`;
     const prevHtml = offer.prevDesc
-      ? `<div class="draft-prev">Now (LV.${offer.prevLevel || 1}): ${offer.prevDesc}</div>`
+      ? `<div class="draft-prev">${prevPrefix}: ${offer.prevDesc}</div>`
       : '';
     const bodyHtml = offer.crimson
       ? `<div class="rr-lines"><div class="rr-plus">${offer.plus}</div><div class="rr-minus">${offer.minus}</div></div>`
@@ -902,8 +903,9 @@ export function showRouteForkOverlay(kicker, title, forks, nextRound) {
     const isHigh = fork.tier === 'high';
     const reward = fork.reward;
     const lblCls = reward.kind === 'boost' ? ' boost' : (reward.crimson ? ' crimson' : (reward.gold || reward.kind === 'playstyle' ? ' gold' : ''));
+    const rewardPrevPrefix = reward.prevLabel || `Now (LV.${reward.prevLevel || 1})`;
     const rewardPrevHtml = reward.prevDesc
-      ? `<div class="draft-prev">Now (LV.${reward.prevLevel || 1}): ${reward.prevDesc}</div>`
+      ? `<div class="draft-prev">${rewardPrevPrefix}: ${reward.prevDesc}</div>`
       : '';
     const rewardBody = reward.crimson
       ? `<div class="rr-lines"><div class="rr-plus">${reward.plus}</div><div class="rr-minus">${reward.minus}</div></div>`
